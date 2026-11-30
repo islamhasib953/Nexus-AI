@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     model_name: str = "mock-chat"
     llm_primary_model_id: str = "mock-chat"
     llm_fallback_model_ids: str = ""
+    # Per-role model override, e.g. "analyst=groq-qwen3.8-27b,reviewer=groq-gpt-oss-20b"
+    agent_role_models: str = ""
     llm_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=3)
     llm_tenant_daily_budget_usd: float = Field(default=0.0, ge=0)
