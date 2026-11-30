@@ -1,0 +1,263 @@
+# Nexus Retail knowledge manifest. One entry per document.
+# scope: customer_kb | company_kb (all staff) | dept_sales | dept_finance | dept_support | dept_logistics | admin_kb (admin only)
+# file is the PDF that is ingested; source is the Markdown it is built from (used if the PDF is missing).
+version: 1
+documents:
+- file: customer_kb/company-profile-and-mission.pdf
+  source: customer_kb/company-profile-and-mission.md
+  title: Company Profile And Mission
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/exchange-policy.pdf
+  source: customer_kb/exchange-policy.md
+  title: Exchange Policy
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/faqs.pdf
+  source: customer_kb/faqs.md
+  title: Frequently Asked Questions
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/how-to-use-the-assistant.pdf
+  source: customer_kb/how-to-use-the-assistant.md
+  title: How To Use The Assistant
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/loyalty-and-discounts.pdf
+  source: customer_kb/loyalty-and-discounts.md
+  title: Loyalty And Discounts
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/order-lifecycle-and-statuses.pdf
+  source: customer_kb/order-lifecycle-and-statuses.md
+  title: Order Lifecycle And Statuses
+  scope: customer_kb
+  language: en
+  version: '1.0'
+- file: customer_kb/policies-arabic.pdf
+  source: customer_kb/policies-arabic.md
+  title: Policies Arabic
+  scope: customer_kb
+  language: ar
+  version: '1.0'
+- file: customer_kb/privacy-and-data-protection.pdf
+  source: customer_kb/privacy-and-data-protection.md
+  title: Privacy And Data Protection
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/product-catalogue-and-pricing.pdf
+  source: customer_kb/product-catalogue-and-pricing.md
+  title: Product Catalogue And Pricing
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/product-guide-and-care.pdf
+  source: customer_kb/product-guide-and-care.md
+  title: Product Guide And Care
+  scope: customer_kb
+  language: en
+  version: '1.0'
+- file: customer_kb/purchase-and-payment-policy.pdf
+  source: customer_kb/purchase-and-payment-policy.md
+  title: Purchase And Payment Policy
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/returns-and-refunds.pdf
+  source: customer_kb/returns-and-refunds.md
+  title: Returns And Refunds
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/shipping-and-delivery.pdf
+  source: customer_kb/shipping-and-delivery.md
+  title: Shipping And Delivery
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/terms-of-use.pdf
+  source: customer_kb/terms-of-use.md
+  title: Terms Of Use
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/warranty-policy.pdf
+  source: customer_kb/warranty-policy.md
+  title: Warranty Policy
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/code-of-conduct.pdf
+  source: company_kb/code-of-conduct.md
+  title: Code Of Conduct
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/company-overview.pdf
+  source: company_kb/company-overview.md
+  title: Company Overview
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/employee-handbook.pdf
+  source: company_kb/employee-handbook.md
+  title: Employee Handbook
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/hr-leave-attendance-benefits.pdf
+  source: company_kb/hr-leave-attendance-benefits.md
+  title: HR Leave Attendance And Benefits
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/org-chart-and-departments.pdf
+  source: company_kb/org-chart-and-departments.md
+  title: Org Chart And Departments
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/security-and-data-handling-policy.pdf
+  source: company_kb/security-and-data-handling-policy.md
+  title: Security And Data Handling Policy
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/staff-roles-and-escalations.pdf
+  source: company_kb/staff-roles-and-escalations.md
+  title: Staff Roles And Escalations
+  scope: company_kb
+  language: en
+  version: '1.0'
+- file: dept_sales/quote-and-discount-guide.pdf
+  source: dept_sales/quote-and-discount-guide.md
+  title: Quote And Discount Guide
+  scope: dept_sales
+  language: en
+  version: '1.0'
+- file: dept_sales/sales-playbook.pdf
+  source: dept_sales/sales-playbook.md
+  title: Sales Playbook
+  scope: dept_sales
+  language: en
+  version: '1.0'
+- file: dept_finance/finance-approval-matrix.pdf
+  source: dept_finance/finance-approval-matrix.md
+  title: Finance Approval Matrix And Discount Authority
+  scope: dept_finance
+  language: en
+  version: '1.0'
+- file: dept_finance/finance-policy.pdf
+  source: dept_finance/finance-policy.md
+  title: Finance Policy
+  scope: dept_finance
+  language: en
+  version: '1.0'
+- file: dept_finance/month-end-procedures.pdf
+  source: dept_finance/month-end-procedures.md
+  title: Month End Procedures
+  scope: dept_finance
+  language: en+ar
+  version: '1.0'
+- file: dept_finance/refunds-and-credit-notes.pdf
+  source: dept_finance/refunds-and-credit-notes.md
+  title: Refunds And Credit Notes
+  scope: dept_finance
+  language: en
+  version: '1.0'
+- file: dept_support/issue-workflow-and-statuses.pdf
+  source: dept_support/issue-workflow-and-statuses.md
+  title: Issue Workflow And Statuses
+  scope: dept_support
+  language: en
+  version: '1.0'
+- file: dept_support/refund-and-escalation-matrix.pdf
+  source: dept_support/refund-and-escalation-matrix.md
+  title: Refund And Escalation Matrix
+  scope: dept_support
+  language: en
+  version: '1.0'
+- file: dept_support/response-templates.pdf
+  source: dept_support/response-templates.md
+  title: Response Templates
+  scope: dept_support
+  language: en+ar
+  version: '1.0'
+- file: dept_support/support-handbook.pdf
+  source: dept_support/support-handbook.md
+  title: Support Handbook
+  scope: dept_support
+  language: en+ar
+  version: '1.0'
+- file: dept_support/support-sla-and-templates.pdf
+  source: dept_support/support-sla-and-templates.md
+  title: Support SLAs And Templates
+  scope: dept_support
+  language: en+ar
+  version: '1.0'
+- file: dept_logistics/delay-and-exception-handling.pdf
+  source: dept_logistics/delay-and-exception-handling.md
+  title: Delay And Exception Handling
+  scope: dept_logistics
+  language: en
+  version: '1.0'
+- file: dept_logistics/logistics-ops.pdf
+  source: dept_logistics/logistics-ops.md
+  title: Logistics Ops
+  scope: dept_logistics
+  language: en
+  version: '1.0'
+- file: dept_logistics/logistics-sops.pdf
+  source: dept_logistics/logistics-sops.md
+  title: Logistics SOPs
+  scope: dept_logistics
+  language: en+ar
+  version: '1.0'
+- file: dept_logistics/returns-inspection-checklist.pdf
+  source: dept_logistics/returns-inspection-checklist.md
+  title: Returns Inspection Checklist
+  scope: dept_logistics
+  language: en
+  version: '1.0'
+- file: dept_logistics/shipment-status-playbook.pdf
+  source: dept_logistics/shipment-status-playbook.md
+  title: Shipment Status Playbook
+  scope: dept_logistics
+  language: en
+  version: '1.0'
+- file: dept_logistics/stock-and-reorder-procedure.pdf
+  source: dept_logistics/stock-and-reorder-procedure.md
+  title: Stock And Reorder Procedure
+  scope: dept_logistics
+  language: en
+  version: '1.0'
+- file: admin_kb/access-control-and-role-policy.pdf
+  source: admin_kb/access-control-and-role-policy.md
+  title: Access Control And Role Policy
+  scope: admin_kb
+  language: en
+  version: '1.0'
+- file: admin_kb/audit-and-retention-policy.pdf
+  source: admin_kb/audit-and-retention-policy.md
+  title: Audit And Retention Policy
+  scope: admin_kb
+  language: en
+  version: '1.0'
+- file: admin_kb/incident-response.pdf
+  source: admin_kb/incident-response.md
+  title: Incident Response
+  scope: admin_kb
+  language: en+ar
+  version: '1.0'
+- file: admin_kb/vendor-list-and-contracts.pdf
+  source: admin_kb/vendor-list-and-contracts.md
+  title: Vendor List And Contracts Summary
+  scope: admin_kb
+  language: en
+  version: '1.0'

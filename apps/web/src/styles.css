@@ -190,3 +190,28 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:3px;font-family:
 .timeline li{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--border);font-size:13px}
 .timeline li:last-child{border-bottom:0}.timeline time{color:var(--muted);font-family:var(--mono);font-size:12px}
 .grid caption{caption-side:top;text-align:start;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700;padding:8px 8px 0}
+
+/* approvals */
+.card--approval{border-inline-start:4px solid var(--amber);max-width:520px}
+.card--approval-ok{border-inline-start-color:var(--primary)}
+.card--approval-plain{border-inline-start-color:var(--rule)}
+.approval__actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+.approval__note{margin:10px 0 0;color:var(--muted);font-size:14px}
+.alert--inline{margin:10px 0 0}
+.approvals__act{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.approvals__err{color:var(--danger);width:100%}
+.policy__table input,.policy__table select{min-width:84px}
+.policy__table td:first-child input{min-width:160px}
+.policy__errors{list-style:none;padding-inline:12px;margin-inline:0}
+.policy__actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+@media (max-width:700px){.approval__actions .btn{flex:1;min-height:44px}.card--approval{max-width:none}}
+.approvals td small{display:block;color:var(--muted)}
+.policy__table select{min-width:150px}
+.approval__hint{margin:10px 0 0;font-size:13px;color:var(--muted)}
+.notice--pending{border-inline-start:4px solid var(--amber,#b7791f)}
+.approvals__wait{display:block;color:var(--muted)}
+.policy__rate{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 14px}
+.policy__rate input{width:96px}
+.policy__off input,.policy__off select{opacity:.6}
+.policy__table input[type=checkbox]{min-width:0;width:18px;height:18px}
+.policy__table td:first-child input{min-width:210px}.policy__table select{min-width:190px}.policy__table td:nth-child(2) input{min-width:130px}

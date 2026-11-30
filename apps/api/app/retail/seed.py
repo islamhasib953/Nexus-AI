@@ -5,6 +5,7 @@ import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,10 +21,24 @@ from app.persistence.models import (
     Shipment,
     User,
 )
+from app.rag.extract import extract_text
 from app.rag.service import DocumentService, workspace_for_scope
 
 ORG = "nexus-retail"
+_EXTRACT_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _cached_extract(filename: str, data: bytes) -> str:
+    """PDF text extraction is slow; seeding repeats it, so keep results per process."""
+    key = (filename, len(data), hash(data))
+    if key not in _EXTRACT_CACHE:
+        _EXTRACT_CACHE[key] = extract_text(filename, data)
+    return _EXTRACT_CACHE[key]
+
+
+BASE_CURRENCY = "EGP"  # Nexus Retail base currency; amounts are stored in EGP, never converted.
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "seed_data" / "knowledge"
+# Manifest audience name -> stored document scope (see seed_data/knowledge/manifest.yaml).
 KNOWLEDGE_SCOPES = {
     "customer_kb": "customer_kb",
     "company_kb": "company_kb",
@@ -31,6 +46,7 @@ KNOWLEDGE_SCOPES = {
     "dept_finance": "dept:finance",
     "dept_support": "dept:support",
     "dept_logistics": "dept:logistics",
+    "admin_kb": "admin_kb",
 }
 STAFF_ACCOUNTS = [
     ("admin@nexusretail.test", "Nadia Admin", "admin"),
@@ -44,26 +60,27 @@ CUSTOMER_ACCOUNTS = [
     ("omar.customer@example.test", "Omar Khaled"),
 ]
 PRODUCTS = [
-    ("NX-LT-001", "AeroBook 14 Laptop", "Laptops", 899.0, 690.0, 34),
-    ("NX-LT-002", "AeroBook Pro 16 Laptop", "Laptops", 1499.0, 1190.0, 12),
-    ("NX-PH-001", "Orbit S5 Smartphone", "Phones", 549.0, 410.0, 58),
-    ("NX-PH-002", "Orbit S5 Max Smartphone", "Phones", 749.0, 570.0, 21),
-    ("NX-TV-001", "ClearView 55 inch 4K TV", "TVs", 479.0, 355.0, 17),
-    ("NX-TV-002", "ClearView 65 inch OLED TV", "TVs", 1199.0, 930.0, 6),
-    ("NX-AU-001", "SoundPod Wireless Earbuds", "Audio", 79.0, 44.0, 140),
-    ("NX-AU-002", "SoundBar 2.1 Home Theatre", "Audio", 189.0, 120.0, 25),
-    ("NX-HA-001", "FrostCool 320L Refrigerator", "Home Appliances", 649.0, 490.0, 9),
-    ("NX-HA-002", "SpinWash 8kg Washing Machine", "Home Appliances", 459.0, 340.0, 14),
-    ("NX-HA-003", "AirFry Digital Air Fryer", "Home Appliances", 99.0, 58.0, 72),
-    ("NX-HA-004", "VacuMax Cordless Vacuum", "Home Appliances", 229.0, 150.0, 4),
-    ("NX-OF-001", "ErgoChair Office Chair", "Office", 219.0, 140.0, 30),
-    ("NX-OF-002", "LiftDesk Standing Desk", "Office", 399.0, 270.0, 11),
-    ("NX-OF-003", "LaserJet Mono Printer", "Office", 169.0, 112.0, 19),
-    ("NX-AC-001", "USB-C Fast Charger 65W", "Accessories", 29.0, 12.0, 300),
-    ("NX-AC-002", "Mechanical Keyboard", "Accessories", 89.0, 52.0, 66),
-    ("NX-AC-003", "Wireless Mouse", "Accessories", 25.0, 11.0, 210),
-    ("NX-AC-004", "27 inch Monitor QHD", "Accessories", 289.0, 198.0, 22),
-    ("NX-AC-005", "Laptop Backpack 15.6", "Accessories", 45.0, 21.0, 90),
+    ("NX-LT-001", "AeroBook 14 Laptop", "Laptops", 28999.0, 22900.0, 34),
+    ("NX-LT-002", "AeroBook Pro 16 Laptop", "Laptops", 54999.0, 44200.0, 12),
+    ("NX-PH-001", "Orbit S5 Smartphone", "Phones", 17499.0, 13600.0, 58),
+    ("NX-PH-002", "Orbit S5 Max Smartphone", "Phones", 26999.0, 21300.0, 21),
+    ("NX-TV-001", "ClearView 55 inch 4K TV", "TVs", 16999.0, 13400.0, 17),
+    ("NX-TV-002", "ClearView 65 inch OLED TV", "TVs", 49999.0, 40100.0, 6),
+    ("NX-AU-001", "SoundPod Wireless Earbuds", "Audio", 1499.0, 880.0, 140),
+    ("NX-AU-002", "SoundBar 2.1 Home Theatre", "Audio", 5499.0, 3900.0, 25),
+    ("NX-HA-001", "FrostCool 320L Refrigerator", "Home Appliances", 24999.0, 19700.0, 9),
+    ("NX-HA-002", "SpinWash 8kg Washing Machine", "Home Appliances", 17999.0, 14200.0, 14),
+    ("NX-HA-003", "AirFry Digital Air Fryer", "Home Appliances", 2499.0, 1500.0, 72),
+    ("NX-HA-004", "VacuMax Cordless Vacuum", "Home Appliances", 6999.0, 4800.0, 4),
+    ("NX-OF-001", "ErgoChair Office Chair", "Office", 5999.0, 4100.0, 30),
+    ("NX-OF-002", "LiftDesk Standing Desk", "Office", 11999.0, 8700.0, 11),
+    ("NX-OF-003", "LaserJet Mono Printer", "Office", 5499.0, 3900.0, 19),
+    ("NX-AC-001", "USB-C Fast Charger 65W", "Accessories", 699.0, 320.0, 300),
+    ("NX-AC-002", "Mechanical Keyboard", "Accessories", 1899.0, 1100.0, 66),
+    ("NX-AC-003", "Wireless Mouse", "Accessories", 449.0, 210.0, 210),
+    ("NX-AC-004", "27 inch Monitor QHD", "Accessories", 8999.0, 6700.0, 22),
+    ("NX-AC-005", "Laptop Backpack 15.6", "Accessories", 399.0, 190.0, 90),
+    ("NX-WT-001", "Chrono Smart Watch", "Accessories", 1299.0, 780.0, 85),
 ]
 NAMES = [
     "Ahmed Hassan",
@@ -81,6 +98,19 @@ NAMES = [
 ]
 CITIES = ["Cairo", "Alexandria", "Giza", "Mansoura", "Tanta", "Luxor"]
 CARRIERS = ["SwiftShip", "CityRun"]
+
+
+def load_manifest() -> list[dict]:
+    """Every company document with its title, audience scope, language and version."""
+    data = yaml.safe_load((KNOWLEDGE_DIR / "manifest.yaml").read_text(encoding="utf-8"))
+    return list(data["documents"])
+
+
+def _manifest_file(entry: dict) -> tuple[str, bytes]:
+    """The PDF when it exists (read through the normal extract path), else its Markdown source."""
+    pdf = KNOWLEDGE_DIR / entry["file"]
+    path = pdf if pdf.is_file() else KNOWLEDGE_DIR / entry["source"]
+    return path.name, path.read_bytes()
 
 
 def _user(db: Session, email: str, name: str, role: str, password: str) -> User:
@@ -171,7 +201,7 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
                     customer_id=customer.id,
                     status=status,
                     placed_at=placed,
-                    currency="USD",
+                    currency=BASE_CURRENCY,
                 )
                 db.add(order)
                 db.flush()
@@ -244,28 +274,34 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
     counts = {"users": len(STAFF_ACCOUNTS) + len(CUSTOMER_ACCOUNTS), "documents": 0}
     if documents is not None:
         admin = db.scalar(select(User).where(User.email == STAFF_ACCOUNTS[0][0]))
-        for folder, scope in KNOWLEDGE_SCOPES.items():
-            for path in sorted((KNOWLEDGE_DIR / folder).glob("*.md")):
-                title = path.stem.replace("-", " ").title()
-                exists = db.scalar(
-                    select(Document.id).where(
-                        Document.scope == scope,
-                        Document.title == title,
-                        Document.deleted_at.is_(None),
-                    )
+        for entry in load_manifest():
+            scope = KNOWLEDGE_SCOPES[entry["scope"]]
+            exists = db.scalar(
+                select(Document.id).where(
+                    Document.scope == scope,
+                    Document.title == entry["title"],
+                    Document.deleted_at.is_(None),
                 )
-                if exists:
-                    continue
-                documents.ingest(
-                    db,
-                    organization_id=ORG,
-                    owner_id=admin.id,
-                    workspace=workspace_for_scope(scope),
-                    scope=scope,
-                    title=title,
-                    content=path.read_text(encoding="utf-8"),
-                    source_type="seed",
-                )
-                counts["documents"] += 1
+            )
+            if exists:
+                continue
+            filename, data = _manifest_file(entry)
+            documents.ingest(
+                db,
+                organization_id=ORG,
+                owner_id=admin.id,
+                workspace=workspace_for_scope(scope),
+                scope=scope,
+                title=entry["title"],
+                content=_cached_extract(filename, data),
+                source_type="seed",
+                source_uri=f"seed_data/knowledge/{entry['file']}",
+                metadata_value={
+                    "language": entry["language"],
+                    "version": str(entry["version"]),
+                    "filename": filename,
+                },
+            )
+            counts["documents"] += 1
     db.commit()
     return counts

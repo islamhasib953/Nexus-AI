@@ -89,7 +89,7 @@ def _build_quote(db: Session, customer: Customer, pairs: list[tuple[str, int]], 
         "discount_pct": discount,
         "discount_amount": discount_amount,
         "total": round(subtotal - discount_amount, 2),
-        "currency": "USD",
+        "currency": "EGP",
     }
 
 

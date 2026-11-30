@@ -1,9 +1,12 @@
 from pathlib import Path
 
+import pytest
 from app.core.config import Settings
 from app.main import create_app
 from app.persistence.models import User
 from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.usefixtures("policy_off")
 
 
 def make_client(tmp_path: Path) -> TestClient:
@@ -135,3 +138,38 @@ def test_unsupported_upload_rejected(tmp_path: Path) -> None:
             files={"file": ("a.exe", b"MZ", "application/octet-stream")},
         )
         assert r.status_code == 415
+
+
+def test_qdrant_stays_in_sync_with_admin_edit_reindex_and_delete(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        admin = signup(client, "adm@x.co", "admin")
+        customer = signup(client, "c@x.co")
+        store = client.app.state.documents.qdrant
+        created = client.post(
+            "/api/v1/admin/knowledge",
+            headers=admin,
+            json={"scope": "customer_kb", "title": "Hours", "content": "We open at nine kiwi."},
+        ).json()
+        assert search(client, customer, "open at nine kiwi")["supported"]
+        points = store.count()
+        assert points >= 1
+        edited = client.patch(
+            f"/api/v1/admin/knowledge/{created['id']}",
+            headers=admin,
+            json={"content": "We open at ten mango."},
+        )
+        assert edited.status_code == 200
+        assert store.count() == points  # the superseded version's vector is gone
+        assert not any(
+            "kiwi" in c["excerpt"]
+            for c in search(client, customer, "open at nine kiwi")["citations"]
+        )
+        assert search(client, customer, "open at ten mango")["supported"]
+        reindexed = client.post(
+            f"/api/v1/admin/knowledge/{edited.json()['id']}/reindex", headers=admin
+        )
+        assert reindexed.status_code == 200 and store.count() == points
+        deleted = client.delete(f"/api/v1/admin/knowledge/{reindexed.json()['id']}", headers=admin)
+        assert deleted.status_code in (200, 204)
+        assert store.count() == 0
+        assert not search(client, customer, "open at ten mango")["supported"]

@@ -43,7 +43,7 @@ from app.retail.tools_support import (
 RETURN_WINDOW_DAYS = 30
 OPENED_WINDOW_DAYS = 14
 RESTOCKING_FEE_PCT = 10
-RETURN_SHIPPING_USD = 6.99
+RETURN_SHIPPING_EGP = 99.0
 CONDITIONS = {"unopened", "opened", "defective"}
 
 
@@ -86,7 +86,7 @@ def browse_products(db, principal, args):
                 "name": p.name,
                 "category": p.category,
                 "price": p.price,
-                "currency": "USD",
+                "currency": "EGP",
                 "in_stock": p.stock > 0,
             }
             | (
@@ -284,7 +284,7 @@ def request_return(db, principal, args):
         "status": "open",
         "items": [p.name for p in chosen],
         "restocking_fee_pct": RESTOCKING_FEE_PCT if fee else 0,
-        "return_shipping_usd": 0 if condition == "defective" else RETURN_SHIPPING_USD,
+        "return_shipping_egp": 0 if condition == "defective" else RETURN_SHIPPING_EGP,
         "message": "Return request received. You will get a prepaid label within 1 business day; drop the parcel within 14 days of receiving it.",
         "message_ar": "تم استلام طلب الإرجاع. ستصلك بطاقة شحن مدفوعة مسبقاً خلال يوم عمل واحد، وسلّم الطرد خلال 14 يوماً من استلامها.",
     }
@@ -377,7 +377,7 @@ TOOLS.update(
                 "browse_products",
                 "Browse the catalogue: no category lists categories; give a category to list products.",
                 frozenset(CUSTOMER_ROLES | {"sales", "support", "logistics", "finance", "admin"}),
-                {"category": "optional", "max_price": "optional USD", "in_stock_only": "yes|no"},
+                {"category": "optional", "max_price": "optional EGP", "in_stock_only": "yes|no"},
                 browse_products,
             ),
             RetailTool(

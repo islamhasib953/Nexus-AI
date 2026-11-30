@@ -30,7 +30,7 @@ SETTABLE_STATUSES = {"open", "in_progress", "waiting_customer", "resolved", "clo
 TERMINAL_STATUSES = {"resolved", "closed", "refunded", "refund_rejected"}
 LOGISTICS_CATEGORIES = {"damaged", "late", "wrong_item", "missing_item", "return"}
 FINANCE_CATEGORIES = {"refund", "return"}
-FAST_TRACK_REFUND_USD = 100.0
+FAST_TRACK_REFUND_EGP = 1500.0  # about 30 USD at the default rate; base currency is EGP
 STAFF_ISSUE_ROLES = frozenset({"support", "logistics", "finance", "admin"})
 
 
@@ -218,7 +218,7 @@ def open_refund_request(
         "amount": round(amount, 2),
         "currency": order.currency,
         "status": issue.status,
-        "fast_track": amount <= FAST_TRACK_REFUND_USD,
+        "fast_track": amount <= FAST_TRACK_REFUND_EGP,
     }
 
 

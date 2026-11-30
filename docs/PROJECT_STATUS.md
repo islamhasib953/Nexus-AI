@@ -45,3 +45,20 @@ Not deployed and not ready. Production start-up refuses development auth, the de
 2. Build and start Docker Compose.
 3. Try one free real model and real embeddings end to end.
 4. Connect a production identity provider and re-run tenant-isolation tests.
+
+
+## Round 3 (2026-11-30)
+
+Added: Qdrant as the vector store (payload filters give per-scope isolation), a configurable human-approval policy
+(modes auto, confirm, staff_approval, confirm_staff, deny; admin-editable, enforced server-side, audited; every write
+tool and route needs a policy entry, a test fails otherwise), confirm/decline UI cards, and a 43-document company
+package (md + PDF, 7 scopes) with retrieval-isolation tests. Base currency is EGP; purchases above 500 EGP need confirmation;
+discounts above 15% need admin approval.
+
+Verified:
+- API tests in groups, combined coverage 91% (gate 90%). Web: vitest 116/116, coverage 96%.
+- Real Qdrant v1.20.2 server (tests/rag), and company/security retrieval tests with real fastembed embeddings.
+- Postgres migrations up/down with scripts/pg_smoke.sh on a real Postgres (pip pgserver).
+- Browser E2E (Playwright, real API, mock model): run.mjs, roles.mjs, approvals.mjs all pass, screenshots reviewed.
+
+Not verified: Docker and docker-compose (no Docker in the build sandbox, so the Qdrant compose service is unbuilt).

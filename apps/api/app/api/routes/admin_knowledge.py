@@ -18,6 +18,7 @@ from app.api.routes.accounts import require_admin
 from app.api.routes.knowledge import doc_payload, get_db, get_service
 from app.core.auth import Principal
 from app.persistence.models import Document, DocumentChunk
+from app.policy.rest_actions import enforce_policy
 from app.rag.service import DocumentService, workspace_for_scope
 from app.security.audit import record_audit
 from app.security.guard import find_secrets
@@ -95,7 +96,7 @@ def admin_get_document(
     return {**doc_payload(doc), "content": _stored_content(db, doc)}
 
 
-@router.patch("/{document_id}")
+@router.patch("/{document_id}", dependencies=[Depends(enforce_policy("knowledge_edit"))])
 def admin_edit_document(
     document_id: str,
     body: KnowledgeEdit,
@@ -120,7 +121,7 @@ def admin_edit_document(
     )
 
 
-@router.post("/{document_id}/reindex")
+@router.post("/{document_id}/reindex", dependencies=[Depends(enforce_policy("knowledge_reindex"))])
 def admin_reindex_document(
     document_id: str,
     admin: Principal = Depends(require_admin),

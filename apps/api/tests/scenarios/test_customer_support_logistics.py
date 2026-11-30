@@ -29,6 +29,9 @@ from app.retail.tools import ToolDenied, ToolError, run_tool, tools_for
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+pytestmark = pytest.mark.usefixtures("policy_off")
+
+
 EMAILS = {
     "ana": "ana.customer@example.test",
     "omar": "omar.customer@example.test",
@@ -180,7 +183,7 @@ def test_each_role_gets_its_new_tools_and_no_others(w):
 def test_customer_browse_and_policy_in_both_languages(w):
     cats = w.run("ana", "browse_products")
     assert {c["category"] for c in cats["categories"]} >= {"Laptops", "Phones", "Accessories"}
-    laptops = w.run("ana", "browse_products", category="laptops", max_price="1000")
+    laptops = w.run("ana", "browse_products", category="laptops", max_price="30000")
     assert [p["sku"] for p in laptops["products"]] == ["NX-LT-001"]
     assert "stock" not in laptops["products"][0] and "cost" not in laptops["products"][0]
     assert w.run("ana", "browse_products", category="Toys")["products"] == []
@@ -266,7 +269,7 @@ def test_customer_return_flow_and_rules(w):
         "ana", "request_return", order_number=number, reason="keys are too loud", condition="opened"
     )
     assert (
-        out["restocking_fee_pct"] == 10 and out["return_shipping_usd"] == 6.99 and out["message_ar"]
+        out["restocking_fee_pct"] == 10 and out["return_shipping_egp"] == 99.0 and out["message_ar"]
     )
     with pytest.raises(ToolError, match="already open"):
         w.run("ana", "request_return", order_number=number, reason="again")
@@ -294,7 +297,7 @@ def test_return_negative_cases(w):
             order_number=mid,
             reason="dead on arrival",
             condition="defective",
-        )["return_shipping_usd"]
+        )["return_shipping_egp"]
         == 0
     )
     ok = w.order(status="delivered", delivered_days_ago=2)
@@ -548,11 +551,11 @@ def test_support_escalates_late_parcel_to_logistics_who_resolve_it(w):
 
 
 def test_support_refund_flow_with_finance_decision(w):
-    number, iid = _issue(w, category="refund", paid=89.0)
+    number, iid = _issue(w, category="refund", paid=1899.0)
     with pytest.raises(ToolError, match="greater than zero"):
         w.run("support", "request_refund", issue_id=iid, amount=0, reason="x")
     with pytest.raises(ToolError, match="cannot exceed"):
-        w.run("support", "request_refund", issue_id=iid, amount=500, reason="x")
+        w.run("support", "request_refund", issue_id=iid, amount=5000, reason="x")
     with pytest.raises(ToolError, match="number"):
         w.run("support", "request_refund", issue_id=iid, amount="lots", reason="x")
     with pytest.raises(ToolError, match="reason"):
@@ -594,8 +597,8 @@ def test_support_refund_flow_with_finance_decision(w):
         w.run("finance", "decide_refund", issue_id=iid, decision="approve")["status"] == "refunded"
     )
     w.run("support", "update_issue_status", issue_id=iid, status="open")
-    with pytest.raises(ToolError, match="refundable balance of 29.00"):
-        w.run("support", "request_refund", issue_id=iid, amount=40, reason="more")
+    with pytest.raises(ToolError, match="refundable balance of 1839.00"):
+        w.run("support", "request_refund", issue_id=iid, amount=1900, reason="more")
     assert len(w.audit("refund.request")) == 2 and len(w.audit("refund.approve")) == 1
 
 

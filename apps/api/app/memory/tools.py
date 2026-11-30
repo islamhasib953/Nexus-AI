@@ -14,6 +14,7 @@ from app.memory import personal, timeline
 from app.memory.models import CUSTOMER_VISIBLE, STAFF_ONLY
 from app.memory.search import SEARCH_ROLES, SearchRefused, web_search
 from app.persistence.models import Invoice, Order, OrderIssue, Shipment
+from app.policy.tools import POLICY_TOOLS
 from app.retail import tools as retail
 from app.retail.tools import ALL, STAFF, RetailTool, ToolDenied, ToolError
 from app.security.audit import record_audit
@@ -222,6 +223,9 @@ EXTRA: dict[str, RetailTool] = {
 }
 
 
+EXTRA.update(POLICY_TOOLS)
+
+
 def all_tools() -> dict[str, RetailTool]:
     return retail.TOOLS | EXTRA
 
@@ -235,9 +239,11 @@ def tools_for(role: str) -> list[RetailTool]:
     return [t for t in all_tools().values() if role in t.roles]
 
 
-def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+def execute_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    """Run a tool with no policy gate. Only the approvals endpoint calls this, with the stored
+    arguments of an approved request; everything else goes through run_tool."""
     if name not in EXTRA:
-        result = retail.run_tool(db, principal, name, args)
+        result = retail.execute_tool(db, principal, name, args)
         if name == "report_order_issue":
             order = retail._get_order(db, principal, args.get("order_number", ""))
             timeline.add_entry(
@@ -258,6 +264,72 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     return scrub_object(tool.run(db, principal, clean))
 
 
+def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    """The dispatcher the chat pipeline calls. Write tools pass the approval policy first: a call
+    over its threshold is not run; it returns an `approval_required` result instead."""
+    if name not in EXTRA:
+        # retail.run_tool applies the same gate; this path adds the timeline entry afterwards
+        result = retail.run_tool(db, principal, name, args)
+        if name == "report_order_issue" and "category" in result:
+            order = retail._get_order(db, principal, args.get("order_number", ""))
+            timeline.add_entry(
+                db,
+                order,
+                principal,
+                kind="issue",
+                visibility=CUSTOMER_VISIBLE,
+                body=f"Issue opened ({result['category']}): {args.get('description', '')}"[:1000],
+            )
+        return result
+    tool = EXTRA[name]
+    if principal.role not in tool.roles:
+        raise ToolDenied(f"Your role cannot use {name}.")
+    if not isinstance(args, dict):
+        raise ToolError("Invalid tool arguments.")
+    clean = {str(k): v for k, v in args.items() if k in tool.params}
+    if tool.writes:
+        from app.policy.engine import gate_tool
+
+        blocked = gate_tool(db, principal, name, clean)
+        if blocked is not None:
+            return blocked
+    return scrub_object(tool.run(db, principal, clean))
+
+
+_BUY = re.compile(
+    r"(?:\b(?:buy|purchase)\b|اشتري|أشتري|اشتريلي|عايز اشتري|عاوز اشتري)\s+"
+    r"(?:(\d{1,2})\s+)?(?:(?:a|an|the|some|one)\s+)?"
+    r"(.+?)(?=\s+(?:for|at|worth|under|ب|بـ|بسعر)\s*(?:about\s+)?\$?\d|\s+and\b|[.,!?؟]|$)"
+    r"(?:\s+(?:for|at|worth|under|ب|بـ|بسعر)\s*(?:about\s+)?\$?(\d[\d,]*(?:\.\d+)?)\s*([^\s.,!?]+)?)?",
+    re.I,
+)
+_CURRENCY_WORDS = {
+    "egp": "EGP",
+    "le": "EGP",
+    "جنيه": "EGP",
+    "usd": "USD",
+    "$": "USD",
+    "dollars": "USD",
+}
+
+
+def plan_buy_call(text: str) -> dict | None:
+    """'buy a watch for 600 EGP' -> a place_order call. The dispatcher still gates it."""
+    m = _BUY.search(text.strip())
+    if not m:
+        return None
+    qty, product, price, cur = m.groups()
+    args: dict = {"product": product.strip(" ,"), "quantity": int(qty) if qty else 1}
+    if price:
+        args["expected_total"] = price.replace(",", "")
+        word = (cur or "").lower()
+        if "$" in text and not cur:
+            args["currency"] = "USD"
+        elif word in _CURRENCY_WORDS:
+            args["currency"] = _CURRENCY_WORDS[word]
+    return {"name": "place_order", "arguments": args}
+
+
 def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
     """Rule-based tool planning for the memory tools (used when no live model is available)."""
     low = text.lower()
@@ -272,6 +344,9 @@ def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
     m = _SEARCH_NAME.match(text)
     if m and "web_search" in allowed:
         calls.append({"name": "web_search", "arguments": {"query": m.group(1).strip()}})
+    buy = plan_buy_call(text)
+    if buy and "place_order" in allowed:
+        calls.append(buy)
     if number and role == "finance" and re.search(r"refund|invoice", low):
         calls.append({"name": "finance_order_view", "arguments": {"order_number": number}})
     return [c for c in calls if c["name"] in allowed]

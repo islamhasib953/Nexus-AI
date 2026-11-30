@@ -25,4 +25,7 @@ def knowledge_scopes_for(role: str, user_id: str) -> list[str]:
         scopes.append("company_kb")
     elif role == ADMIN:
         scopes.append("company_kb")
+        scopes.append(
+            "admin_kb"
+        )  # admin-only collection: access control, incident response, audit, vendors
     return scopes

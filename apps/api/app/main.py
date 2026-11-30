@@ -12,6 +12,7 @@ from app.agents.orchestrator import Orchestrator
 from app.agents.pipeline import ChatPipeline
 from app.api.routes.a2a import router as a2a_router
 from app.api.routes.accounts import router as accounts_router
+from app.api.routes.admin_policy import router as admin_policy_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
@@ -31,6 +32,7 @@ from app.core.middleware import (
 )
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
+from app.policy.rest_actions import ApprovalRequired
 from app.rag.embeddings import FastEmbedModel, HashEmbeddingModel, OpenAICompatibleEmbeddingModel
 from app.rag.service import DocumentService
 from app.rag.vector_store import QdrantVectorStore
@@ -101,7 +103,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.embedding_api_key,
         )
     application.state.documents = DocumentService(
-        QdrantVectorStore(settings.qdrant_url, settings.qdrant_collection), embedder
+        QdrantVectorStore.from_settings(settings), embedder, backend=settings.rag_backend
     )
     application.state.orchestrator = Orchestrator(
         settings, application.state.smart_router, application.state.documents
@@ -115,7 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=[str(settings.web_origin).rstrip("/")],
         allow_credentials=True,
-        allow_methods=["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "Last-Event-ID", "X-Request-ID"],
     )
     application.middleware("http")(attach_request_state)
@@ -128,10 +130,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(knowledge_admin_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
+    application.include_router(admin_policy_router)
     application.include_router(operations_router)
+
+    @application.exception_handler(ApprovalRequired)
+    async def approval_required_handler(request: Request, exc: ApprovalRequired) -> JSONResponse:
+        return JSONResponse(status_code=202, content=exc.body)
 
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if isinstance(exc.detail, dict):  # structured detail (approval status, old/new price)
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         code = "not_found" if exc.status_code == 404 else "http_error"
         return _error_response(request, exc.status_code, code, str(exc.detail))
 

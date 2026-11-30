@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 
 import type { ToolResult } from "../api/client";
 import { Key, useI18n } from "../lib/i18n";
+import ApprovalCard, { approvalFromData } from "./ApprovalCard";
 
 type Row = Record<string, unknown>;
 type T = (key: Key, vars?: Record<string, string | number>) => string;
@@ -16,13 +17,13 @@ const money = (v: unknown, currency?: unknown) => {
 };
 
 const STATUS_TONE: Record<string, string> = {
-  delivered: "ok", paid: "ok", resolved: "ok", closed: "ok", in_stock: "ok",
-  shipped: "amber", in_transit: "amber", processing: "amber", open: "amber", pending: "amber", packed: "amber", partial: "amber",
-  cancelled: "bad", canceled: "bad", overdue: "bad", failed: "bad", delayed: "bad",
+  delivered: "ok", approved: "ok", paid: "ok", resolved: "ok", closed: "ok", in_stock: "ok",
+  shipped: "amber", in_transit: "amber", processing: "amber", open: "amber", pending: "amber", confirmed: "amber", executing: "amber", packed: "amber", partial: "amber",
+  cancelled: "bad", canceled: "bad", overdue: "bad", failed: "bad", declined: "bad", expired: "bad", invalid: "bad", delayed: "bad",
 };
 const STATUS_AR: Record<string, string> = {
   delivered: "تم التسليم", paid: "مدفوعة", resolved: "تم الحل", closed: "مغلقة", in_stock: "متوفر", shipped: "تم الشحن", in_transit: "قيد النقل",
-  processing: "قيد المعالجة", open: "مفتوحة", pending: "قيد الانتظار", packed: "قيد التجهيز", partial: "جزئية", cancelled: "ملغى", canceled: "ملغى",
+  processing: "قيد المعالجة", open: "مفتوحة", pending: "قيد الانتظار", confirmed: "تم التأكيد", executing: "قيد التنفيذ", approved: "تمت الموافقة", declined: "مرفوض", expired: "منتهي", invalid: "غير صالح", packed: "قيد التجهيز", partial: "جزئية", cancelled: "ملغى", canceled: "ملغى",
   overdue: "متأخرة", failed: "فشل", delayed: "متأخرة", late: "تأخير", damaged: "تالف", return: "إرجاع", escalated: "مصعّدة",
 };
 export function Stamp({ status }: { status: unknown }) {
@@ -131,8 +132,12 @@ const INVOICE_COLS: Col[] = [
   { key: "status", label: "card.status", render: (r) => <Stamp status={r.status} /> },
 ];
 
-export function ToolCard({ result }: { result: ToolResult }) {
+export function ToolCard({ result, onDecided }: { result: ToolResult; onDecided?: () => void }) {
   const { t, lang } = useI18n();
+  if (result.data?.status === "approval_required") {
+    const info = approvalFromData(result.data);
+    if (info) return <ApprovalCard info={info} onDecided={onDecided} />;
+  }
   if (!result.ok) return <aside className="card card--denied" role="note"><b>{t("card.denied")}</b> <span dir="auto">{text(result.error)}</span></aside>;
   const d = result.data ?? {};
   switch (result.tool) {
@@ -284,7 +289,7 @@ function GenericCard({ tool, data, lang, t }: { tool: string; data: Row; lang: s
   );
 }
 
-export default function ToolCards({ results }: { results: ToolResult[] }) {
+export default function ToolCards({ results, onDecided }: { results: ToolResult[]; onDecided?: () => void }) {
   if (!results.length) return null;
-  return <div className="cards">{results.map((r, i) => <ToolCard key={i} result={r} />)}</div>;
+  return <div className="cards">{results.map((r, i) => <ToolCard key={i} result={r} onDecided={onDecided} />)}</div>;
 }

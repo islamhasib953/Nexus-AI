@@ -10,7 +10,7 @@ Laptops, Phones, TVs, Audio, Home Appliances, Office, Accessories. Ask the assis
 - Appliances: the 320L refrigerator suits a family of 3 to 4; the 8kg washer fits most flats.
 
 ## Care+ and warranty
-Items marked Care+ carry 24 months instead of 12. Keep the order number or receipt: the warranty runs from the delivery date.
+Warranty runs 6 to 24 months depending on the product (see Warranty Policy). Items marked Care+ add 12 months. Keep the order number or receipt: the warranty runs from the delivery date.
 
 ## Setup and safety
 - Use the supplied charger or a certified USB-C 65W charger. A swollen battery or burning smell: stop using the device and report it as a "damaged" problem at once.

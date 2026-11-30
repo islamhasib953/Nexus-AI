@@ -3,7 +3,7 @@
 Sign in and ask in English or Arabic. The assistant only sees data that belongs to the account.
 
 ## Things you can ask
-- Browse products: "What laptops do you have under 1000 USD?" or "ما هي الهواتف المتوفرة؟"
+- Browse products: "What laptops do you have under 30,000 EGP?" or "ما هي الهواتف المتوفرة؟"
 - Track an order: "Where is order NX-10042?" The answer shows the carrier, tracking number, last event and the expected delivery date.
 - Cancel an order: only while it is "processing". If you already paid, the money-back request goes to our finance team automatically.
 - Send an item back: give the order number, the item, the reason, and whether it is unopened, opened or defective.
@@ -22,6 +22,6 @@ Sign in and ask in English or Arabic. The assistant only sees data that belongs 
 - waiting_customer: support needs a reply from you.
 - escalated: passed to a specialist team (shipping or finance).
 - refund_pending: a refund was requested and finance is reviewing it.
-- refunded: finance approved the refund; see the returns policy for timing.
+- refunded: finance approved the refund; see Returns And Refunds for timing.
 - refund_rejected: finance did not approve it; the reason is in the update.
 - resolved / closed: finished. Reply to reopen within 7 days.

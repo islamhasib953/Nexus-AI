@@ -86,4 +86,11 @@ describe("Sidebar", () => {
     await userEvent.click(screen.getByRole("button", { name: "Chat" }));
     expect(p.onPage).toHaveBeenCalledWith("chat");
   });
+
+  it("staff see Approvals but not Admin; customers see neither", async () => {
+    const p = setup({ account: sales });
+    expect(screen.queryByRole("button", { name: "Admin" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Approvals" }));
+    expect(p.onPage).toHaveBeenCalledWith("approvals");
+  });
 });

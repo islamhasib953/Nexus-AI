@@ -169,7 +169,7 @@ def product_lookup(db, principal, args):
             "name": p.name,
             "category": p.category,
             "price": p.price,
-            "currency": "USD",
+            "currency": "EGP",
             "in_stock": p.stock > 0,
         }
         if principal.role in {"sales", "logistics", "admin", "support"}:
@@ -539,6 +539,19 @@ def tools_for(role: str) -> list[RetailTool]:
     return [t for t in TOOLS.values() if role in t.roles]
 
 
+def execute_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    """Run a retail tool without the approval gate (approvals endpoint only)."""
+    tool = TOOLS.get(name)
+    if tool is None:
+        raise ToolError(f"Unknown tool: {name}")
+    if principal.role not in tool.roles:
+        raise ToolDenied(f"Your role cannot use {name}.")
+    if not isinstance(args, dict):
+        raise ToolError("Invalid tool arguments.")
+    clean = {str(k): v for k, v in args.items() if k in tool.params}
+    return scrub_object(tool.run(db, principal, clean))
+
+
 def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     tool = TOOLS.get(name)
     if tool is None:
@@ -548,8 +561,13 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     if not isinstance(args, dict):
         raise ToolError("Invalid tool arguments.")
     clean = {str(k): v for k, v in args.items() if k in tool.params}
-    result = tool.run(db, principal, clean)
-    return scrub_object(result)
+    if tool.writes:
+        from app.policy.engine import gate_tool  # late import: policy imports this module
+
+        blocked = gate_tool(db, principal, name, clean)
+        if blocked is not None:
+            return blocked
+    return scrub_object(tool.run(db, principal, clean))
 
 
 from app.retail import (  # noqa: E402,F401  (registers role tools)
