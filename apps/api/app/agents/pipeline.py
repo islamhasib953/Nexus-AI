@@ -561,6 +561,11 @@ class ChatPipeline:
         def trace(agent, msg):
             progress.append(AgentProgress(event_type="agent_step", message=msg, agent_id=agent))
 
+        def emit(event_type, agent, data):
+            progress.append(
+                AgentProgress(event_type=event_type, message="", agent_id=agent, data=data)
+            )
+
         guard_in = self.bus.send(
             A2AMessage(
                 "coordinator", "guard", "task", {"stage": "input", "text": request.prompt}, task
@@ -601,6 +606,19 @@ class ChatPipeline:
                 "data",
                 f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
             )
+            for result in ctx.tool_results:
+                emit(
+                    "tool_result",
+                    "data",
+                    scrub_object(
+                        {
+                            "tool": result.get("tool"),
+                            "ok": bool(result.get("ok")),
+                            "data": result.get("data") if result.get("ok") else None,
+                            "error": None if result.get("ok") else result.get("error"),
+                        }
+                    ),
+                )
         if plan_msg.parts["needs_knowledge"]:
             know = self.bus.send(
                 A2AMessage(
@@ -615,6 +633,24 @@ class ChatPipeline:
             trace(
                 "knowledge", f"Searched knowledge: {len(know.parts['sources'])} relevant source(s)."
             )
+            if ctx.evidence:
+                emit(
+                    "citations",
+                    "knowledge",
+                    {
+                        "citations": [
+                            scrub_object(
+                                {
+                                    "title": c.title,
+                                    "document_id": c.document_id,
+                                    "chunk_index": c.chunk_index,
+                                    "excerpt": c.excerpt[:300],
+                                }
+                            )
+                            for c in ctx.evidence
+                        ]
+                    },
+                )
         written = self.bus.send(
             A2AMessage("coordinator", "writer", "task", {"text": ctx.prompt}, task), ctx
         )

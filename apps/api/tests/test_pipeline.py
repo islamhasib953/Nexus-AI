@@ -168,3 +168,16 @@ def test_calculation_and_unknown_role_tools_denied(tmp_path):
                 "customer_balance",
                 {"customer": "a"},
             )
+
+
+def test_stream_has_tool_result_and_citations_and_meta_persists(tmp_path):
+    client = make_client(tmp_path)
+    headers = login(client, "ana.customer@example.test")
+    _, stream, conv = ask(client, headers, "show my orders and what is your return policy")
+    assert "event: tool_result" in stream
+    assert "event: citations" in stream
+    meta = client.get(f"/api/v1/conversations/{conv}", headers=headers).json()["messages"][-1][
+        "meta"
+    ]
+    assert meta["tool_results"][0]["tool"] == "my_orders"
+    assert meta["citations"][0]["title"]

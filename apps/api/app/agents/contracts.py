@@ -24,6 +24,7 @@ class AgentProgress(BaseModel):
     event_type: str
     message: str
     agent_id: str
+    data: dict | None = None
 
 
 class AgentResponse(BaseModel):
