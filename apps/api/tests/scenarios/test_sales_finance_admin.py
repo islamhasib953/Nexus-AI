@@ -112,9 +112,9 @@ def test_draft_quote_math_and_caps(client, db):
         },
     )
     quote = result["quote"]
-    assert quote["subtotal"] == 1098.0
-    assert quote["discount_amount"] == 109.8
-    assert quote["total"] == 988.2
+    assert quote["subtotal"] == 34998.0
+    assert quote["discount_amount"] == 3499.8
+    assert quote["total"] == 31498.2
     assert result["status"] == "draft"
     assert (
         "hack"
@@ -648,7 +648,7 @@ def test_pipeline_sales_chat_calls_pipeline_and_quote(client, db):
     assert '"tool": "sales_pipeline"' in stream
     _, stream = ask(client, headers, "Draft a quote for Ahmed Hassan: NX-PH-001 x1 at 5% discount")
     assert '"tool": "draft_quote"' in stream
-    assert "521.55" in stream  # 549.00 less 5%
+    assert "16624.05" in stream  # 17499.00 less 5%
 
 
 def test_pipeline_admin_chat_calls_audit_log(client, db):

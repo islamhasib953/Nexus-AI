@@ -84,9 +84,9 @@ def test_prices_cost_visible_only_to_finance(tmp_path):
     cust = login(client, "ana.customer@example.test")
     fin = login(client, "finance@nexusretail.test")
     a, _, _ = ask(client, cust, "What is the price of the AeroBook 14 Laptop?")
-    assert "899" in a and "cost" not in a.lower() and "margin" not in a.lower()
+    assert "28999" in a and "cost" not in a.lower() and "margin" not in a.lower()
     b, _, _ = ask(client, fin, "What is the price of the AeroBook 14 Laptop?")
-    assert "cost 690" in b
+    assert "cost 22900" in b
 
 
 def test_secret_in_message_is_redacted_everywhere(tmp_path):
