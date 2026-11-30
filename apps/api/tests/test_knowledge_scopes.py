@@ -1,9 +1,12 @@
 from pathlib import Path
 
+import pytest
 from app.core.config import Settings
 from app.main import create_app
 from app.persistence.models import User
 from fastapi.testclient import TestClient
+
+pytestmark = pytest.mark.usefixtures("policy_off")
 
 
 def make_client(tmp_path: Path) -> TestClient:

@@ -5,9 +5,9 @@ from sqlalchemy import func, select
 from tests.policy.conftest import API, env  # noqa: F401
 
 
-def count(env):
-    env.db.expire_all()
-    return env.db.scalar(select(func.count()).select_from(Order))
+def count(world):
+    world.db.expire_all()
+    return world.db.scalar(select(func.count()).select_from(Order))
 
 
 def test_buy_a_watch_story(env):  # noqa: F811
