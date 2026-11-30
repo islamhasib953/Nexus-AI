@@ -62,7 +62,7 @@ describe("Sidebar", () => {
 
   it("shows loading and empty states and uses auto direction for Arabic titles", () => {
     setup({ items: [], loading: true });
-    expect(screen.getByRole("status")).toHaveTextContent("Loading conversations");
+    expect(screen.getByRole("status")).toHaveAccessibleName("Loading conversations…");
   });
 
   it("shows empty state", () => {

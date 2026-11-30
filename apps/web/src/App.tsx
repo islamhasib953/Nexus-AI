@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, renameConversation } from "./api/client";
 import Admin from "./components/Admin";
 import AuthScreen from "./components/AuthScreen";
 import Chat from "./components/Chat";
 import Sidebar, { Page } from "./components/Sidebar";
-import { LangProvider, useI18n } from "./lib/i18n";
+import { Key, LangProvider, useI18n } from "./lib/i18n";
 import { Welcome } from "./components/Chat";
 import "./styles.css";
 
@@ -15,19 +15,17 @@ export default function App() {
 
 function Shell() {
   const { t } = useI18n();
-  const tRef = useRef(t);
-  tRef.current = t;
   const [account, setAccount] = useState<Account | null>(null);
   const [booting, setBooting] = useState(hasToken());
   const [items, setItems] = useState<Conversation[]>([]);
   const [active, setActive] = useState<ConversationDetail | null>(null);
   const [page, setPage] = useState<Page>("chat");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Key | "">("");
   const [loadingList, setLoadingList] = useState(true);
   const [navOpen, setNavOpen] = useState(false);
 
   const refreshList = useCallback(async () => { setItems((await listConversations()).items); }, []);
-  const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError(tRef.current("app.unavailable")); } }, []);
+  const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError("app.unavailable"); } }, []);
 
   useEffect(() => {
     if (!hasToken()) return;
@@ -42,13 +40,13 @@ function Shell() {
         if (cancelled) return;
         setItems(list);
         if (list[0]) { const detail = await getConversation(list[0].id); if (!cancelled) setActive(detail); }
-      } catch { if (!cancelled) setError(tRef.current("app.loadFailed")); }
+      } catch { if (!cancelled) setError("app.loadFailed"); }
       finally { if (!cancelled) setLoadingList(false); }
     })();
     return () => { cancelled = true; };
   }, [account]);
 
-  const newChat = async () => { try { const c = await createConversation(); await refreshList(); await open(c.id); } catch { setError(tRef.current("app.newFailed")); } };
+  const newChat = async () => { try { const c = await createConversation(); await refreshList(); await open(c.id); } catch { setError("app.newFailed"); } };
   const signOut = () => { clearAccessToken(); setAccount(null); setActive(null); setItems([]); setPage("chat"); setNavOpen(false); setLoadingList(true); };
 
   if (booting) return <main className="boot" role="status">{t("app.loading")}</main>;
@@ -68,7 +66,7 @@ function Shell() {
         {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : active ? (
           <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} key={active.id} />
         ) : (
-          <div className="empty empty--page"><Welcome account={account} /><button className="btn btn--primary" onClick={newChat}>{t("app.startChat")}</button>{error && <p className="alert" role="alert">{error}</p>}</div>
+          <div className="empty empty--page"><Welcome account={account} /><button className="btn btn--primary" onClick={newChat}>{t("app.startChat")}</button>{error && <p className="alert" role="alert">{t(error)}</p>}</div>
         )}
       </main>
     </div>

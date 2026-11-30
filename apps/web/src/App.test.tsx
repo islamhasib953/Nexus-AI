@@ -65,7 +65,7 @@ describe("App", () => {
     await screen.findByRole("heading", { name: "Only" });
     await userEvent.click(screen.getByLabelText("Delete Only"));
     await userEvent.click(screen.getByRole("button", { name: "Yes" }));
-    expect(await screen.findByRole("heading", { name: "Welcome" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "How can I help?" })).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Start a chat" }));
     expect(client.createConversation).toHaveBeenCalled();
   });
@@ -84,7 +84,7 @@ describe("App", () => {
     vi.spyOn(client, "listConversations").mockRejectedValue(new Error("down"));
     render(<App />);
     expect(await screen.findByRole("alert")).toHaveTextContent("Could not load conversations.");
-    expect(screen.getByText("Welcome, Ana")).toBeInTheDocument();
+    expect(screen.getByText(/^Ana · Customer/)).toBeInTheDocument();
   });
 
   it("reports an unavailable conversation and a failed new chat", async () => {

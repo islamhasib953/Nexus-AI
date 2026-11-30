@@ -22,8 +22,8 @@ export function Welcome({ account, onPick, disabled }: { account: Account; onPic
   const first = account.full_name?.split(" ")[0];
   return (
     <div className="welcome">
-      <p className="welcome__kicker">{profile.label[lang]} · {profile.kicker[lang]}</p>
-      <h3>{first ? `${t("chat.welcomeTitle")} ${first}` : t("chat.welcomeTitle")}</h3>
+      <p className="welcome__kicker">{first ? `${first} · ` : ""}{profile.label[lang]} · {profile.kicker[lang]}</p>
+      <h3>{t("chat.welcomeTitle")}</h3>
       <p className="welcome__intro">{profile.intro[lang]}</p>
       {onPick && (
         <>
