@@ -403,3 +403,24 @@ def test_unmapped_write_tool_defaults_to_confirm(env):
         env.db, env.principal("ana").organization_id, "ana", Check("brand_new", None, "", "x")
     )
     assert d.mode == "confirm"
+
+
+@pytest.mark.parametrize("pct", [16, 20])
+def test_discount_between_16_and_20_needs_admin(env, pct):
+    out = env.tool("sales", "request_discount_approval", customer="ana.customer@example.test",
+                   items="NX-AC-003:1", discount_pct=pct, reason="deal")  # fmt: skip
+    assert out["status"] == "approval_required" and out["amount"] == pct
+    assert out["mode"] == "staff_approval"
+    assert env.approve("sales", out["approval_id"]).status_code == 403
+    assert env.approve("admin", out["approval_id"]).status_code == 200
+
+
+def test_changed_policy_mode_does_not_reuse_old_pending_approval(env):
+    first = buy(env)
+    env.db.execute(update(PolicyRule).where(PolicyRule.action == "place_order")
+                   .values(mode="confirm_staff"))  # fmt: skip
+    env.db.commit()
+    second = buy(env)
+    assert second["status"] == "approval_required"
+    assert second["approval_id"] != first["approval_id"]
+    assert second["mode"] == "confirm_staff"

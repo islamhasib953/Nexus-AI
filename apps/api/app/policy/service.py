@@ -96,6 +96,8 @@ def create_approval(db: Session, principal, kind, name, args, decision: Decision
         if (
             stored
             and stored.get("args") == json.loads(_canon(args))
+            and stored.get("mode") == decision.mode
+            and stored.get("rule_id") == decision.rule_id
             and (aware(row.expires_at) > datetime.now(UTC))
         ):
             return row
