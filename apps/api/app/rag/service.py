@@ -29,7 +29,7 @@ SHARED_SCOPES_PREFIXES = ("customer_kb", "company_kb", "dept:")
 def is_valid_shared_scope(scope: str) -> bool:
     from app.core.roles import DEPARTMENTS
 
-    return scope in {"customer_kb", "company_kb"} or (
+    return scope in {"customer_kb", "company_kb", "admin_kb"} or (
         scope.startswith("dept:") and scope[5:] in DEPARTMENTS
     )
 
@@ -37,7 +37,7 @@ def is_valid_shared_scope(scope: str) -> bool:
 def workspace_for_scope(scope: str, fallback: str = "internal") -> str:
     if scope == "customer_kb":
         return "customer"
-    if scope.startswith(("dept:", "company_kb")):
+    if scope.startswith(("dept:", "company_kb", "admin_kb")):
         return "internal"
     return fallback
 
