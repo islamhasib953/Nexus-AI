@@ -69,8 +69,8 @@ export function Tickets() {
       <div className="chips">{Object.keys(SLA_TONE).map((k) => <span key={k} className={`stamp stamp--${SLA_TONE[k]}`}>{ft(`t.${k}` as FKey)} {counts[k] ?? 0}</span>)}</div>
       <p className="hint">{ft("t.target", { a: t("P1"), b: t("P2"), c: t("P3"), d: t("P4") })}</p>
       {notice}
-      {tickets.length === 0 && <p className="muted">{ft("t.empty")}</p>}
-      <div className="table-wrap"><table className="table">
+      {tickets.length === 0 && <p className="muted empty-note">{ft("t.empty")}</p>}
+      <div className="table-wrap"><table className="table table--stack">
         <tbody>{tickets.map((x) => (
           <tr key={x.issue_id}>
             <td><span className={`prio prio--${x.priority}`}>{x.priority}</span></td>
@@ -121,7 +121,7 @@ export function Shipments() {
     <div>
       <div className="chips"><span className="stamp stamp--bad">{ft("s.unhandled", { n: data.data.unhandled })}</span>{Object.entries(data.data.by_carrier).map(([c, n]) => <span key={c} className="chip">{c} {n}</span>)}</div>
       {notice}
-      {data.data.exceptions.length === 0 && <p className="muted">{ft("s.empty")}</p>}
+      {data.data.exceptions.length === 0 && <p className="muted empty-note">{ft("s.empty")}</p>}
       <div className="deskgrid">{data.data.exceptions.map((e) => <ExceptionRow key={e.order_number} e={e} run={run} />)}</div>
     </div>
   );
@@ -138,7 +138,7 @@ export function Finance() {
       <dl className="metrics-strip">{Object.entries(d.refund_totals).map(([c, n]) => <div key={c}><dt>{ft("f.refunds")}</dt><dd dir="ltr">{cash(n, c)}</dd></div>)}<div><dt>{ft("f.invoices")}</dt><dd>{d.invoices.length}</dd></div></dl>
       {notice}
       <h3 className="sect">{ft("f.refunds")}</h3>
-      {d.refunds.length === 0 && <p className="muted">{ft("f.noRefunds")}</p>}
+      {d.refunds.length === 0 && <p className="muted empty-note">{ft("f.noRefunds")}</p>}
       {d.refunds.length > 0 && <div className="table-wrap"><table className="table"><tbody>{d.refunds.map((r) => (
         <tr key={r.issue_id}>
           <td dir="auto"><strong>{r.order_number}</strong> {r.customer}<small>{r.reason}</small></td>

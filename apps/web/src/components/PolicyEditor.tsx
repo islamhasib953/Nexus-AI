@@ -94,24 +94,24 @@ export default function PolicyEditor() {
       )}
       {!loading && !loadError && rows.length === 0 && <p className="muted">{t("pol.empty")}</p>}
       {rows.length > 0 && (
-        <div className="table-wrap"><table className="table policy__table">
+        <div className="table-wrap"><table className="table table--stack policy__table">
           <thead><tr><th>{t("pol.action")}</th><th>{t("pol.roles")}</th><th>{t("pol.currency")}</th><th>{t("pol.threshold")}</th><th>{t("pol.mode")}</th><th>{t("pol.approvers")}</th><th>{t("pol.self")}</th><th>{t("pol.enabled")}</th><th>{t("pol.description")}</th><th /></tr></thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={i} className={r.enabled ? undefined : "policy__off"}>
-                <td><input dir="ltr" list="policy-actions" aria-label={`${t("pol.action")} ${i + 1}`} value={r.action} onChange={(e) => edit(i, { action: e.target.value })} /></td>
-                <td><input dir="ltr" aria-label={`${t("pol.roles")} ${i + 1}`} value={r.roles} onChange={(e) => edit(i, { roles: e.target.value })} /></td>
-                <td><select aria-label={`${t("pol.currency")} ${i + 1}`} value={r.currency} onChange={(e) => edit(i, { currency: e.target.value })}>
+                <td data-label={t("pol.action")}><input dir="ltr" list="policy-actions" aria-label={`${t("pol.action")} ${i + 1}`} value={r.action} onChange={(e) => edit(i, { action: e.target.value })} /></td>
+                <td data-label={t("pol.roles")}><input dir="ltr" aria-label={`${t("pol.roles")} ${i + 1}`} value={r.roles} onChange={(e) => edit(i, { roles: e.target.value })} /></td>
+                <td data-label={t("pol.currency")}><select aria-label={`${t("pol.currency")} ${i + 1}`} value={r.currency} onChange={(e) => edit(i, { currency: e.target.value })}>
                   {CURRENCIES.map((c) => <option key={c} value={c}>{c || t("pol.noAmount")}</option>)}
                 </select></td>
-                <td><input dir="ltr" inputMode="decimal" aria-label={`${t("pol.threshold")} ${i + 1}`} value={r.threshold} onChange={(e) => edit(i, { threshold: e.target.value })} /></td>
-                <td><select aria-label={`${t("pol.mode")} ${i + 1}`} value={r.mode} onChange={(e) => edit(i, { mode: e.target.value as ApprovalMode })}>
+                <td data-label={t("pol.threshold")}><input dir="ltr" inputMode="decimal" aria-label={`${t("pol.threshold")} ${i + 1}`} value={r.threshold} onChange={(e) => edit(i, { threshold: e.target.value })} /></td>
+                <td data-label={t("pol.mode")}><select aria-label={`${t("pol.mode")} ${i + 1}`} value={r.mode} onChange={(e) => edit(i, { mode: e.target.value as ApprovalMode })}>
                   {modes.map((m) => <option key={m} value={m}>{t(`pol.mode.${m}` as Key)}</option>)}
                 </select></td>
-                <td><input dir="ltr" aria-label={`${t("pol.approvers")} ${i + 1}`} value={r.approvers} onChange={(e) => edit(i, { approvers: e.target.value })} /></td>
-                <td><input type="checkbox" aria-label={`${t("pol.self")} ${i + 1}`} checked={r.self} onChange={(e) => edit(i, { self: e.target.checked })} /></td>
-                <td><input type="checkbox" aria-label={`${t("pol.enabled")} ${i + 1}`} checked={r.enabled} onChange={(e) => edit(i, { enabled: e.target.checked })} /></td>
-                <td><input dir="auto" maxLength={300} aria-label={`${t("pol.description")} ${i + 1}`} value={r.description} onChange={(e) => edit(i, { description: e.target.value })} /></td>
+                <td data-label={t("pol.approvers")}><input dir="ltr" aria-label={`${t("pol.approvers")} ${i + 1}`} value={r.approvers} onChange={(e) => edit(i, { approvers: e.target.value })} /></td>
+                <td data-label={t("pol.self")}><input type="checkbox" aria-label={`${t("pol.self")} ${i + 1}`} checked={r.self} onChange={(e) => edit(i, { self: e.target.checked })} /></td>
+                <td data-label={t("pol.enabled")}><input type="checkbox" aria-label={`${t("pol.enabled")} ${i + 1}`} checked={r.enabled} onChange={(e) => edit(i, { enabled: e.target.checked })} /></td>
+                <td data-label={t("pol.description")}><input dir="auto" maxLength={300} aria-label={`${t("pol.description")} ${i + 1}`} value={r.description} onChange={(e) => edit(i, { description: e.target.value })} /></td>
                 <td><button type="button" className="link link--danger" aria-label={t("pol.remove", { n: i + 1 })} onClick={() => { clear(); setRows((cur) => cur.filter((_, n) => n !== i)); }}>✕</button></td>
               </tr>
             ))}

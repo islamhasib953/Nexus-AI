@@ -45,21 +45,21 @@ export default function AgentSettings() {
       {message === "temp" && <p className="alert" role="alert">{t("ag.badTemp")}</p>}
       {message === "max" && <p className="alert" role="alert">{t("ag.badMax")}</p>}
       {pending && <ApprovalNotice info={pending} />}
-      <div className="table-wrap"><table className="table">
+      <div className="table-wrap"><table className="table table--stack">
         <thead><tr><th>{t("ag.agent")}</th><th>{t("ag.model")}</th><th>{t("ag.temp")}</th><th>{t("ag.max")}</th><th>{t("ag.enabled")}</th></tr></thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.role}>
-              <td dir="auto"><strong>{r.label}</strong><small className="agents__role" dir="ltr">{r.role}</small></td>
-              <td>
+              <td dir="auto" data-label={t("ag.agent")}><strong>{r.label}</strong><small className="agents__role" dir="ltr">{r.role}</small></td>
+              <td data-label={t("ag.model")}>
                 <select aria-label={`${t("ag.model")}: ${r.label}`} value={r.model} onChange={(e) => edit(r.role, { model: e.target.value })}>
                   <option value="">{t("ag.auto")}</option>
                   {doc.models.map((m) => <option key={m.id} value={m.id}>{m.id}{m.test_only ? ` (${t("ag.testOnly")})` : ""}</option>)}
                 </select>
               </td>
-              <td><input dir="ltr" inputMode="decimal" aria-label={`${t("ag.temp")}: ${r.label}`} value={r.temp} placeholder="–" onChange={(e) => edit(r.role, { temp: e.target.value })} /></td>
-              <td><input dir="ltr" inputMode="numeric" aria-label={`${t("ag.max")}: ${r.label}`} value={r.max} placeholder="–" onChange={(e) => edit(r.role, { max: e.target.value })} /></td>
-              <td>
+              <td data-label={t("ag.temp")}><input dir="ltr" inputMode="decimal" aria-label={`${t("ag.temp")}: ${r.label}`} value={r.temp} placeholder="–" onChange={(e) => edit(r.role, { temp: e.target.value })} /></td>
+              <td data-label={t("ag.max")}><input dir="ltr" inputMode="numeric" aria-label={`${t("ag.max")}: ${r.label}`} value={r.max} placeholder="–" onChange={(e) => edit(r.role, { max: e.target.value })} /></td>
+              <td data-label={t("ag.enabled")}>
                 <input type="checkbox" className="agents__check" aria-label={`${t("ag.enabled")}: ${r.label}`} checked={r.enabled} disabled={r.role === "guard"} title={r.role === "guard" ? t("ag.guardLocked") : undefined} onChange={(e) => edit(r.role, { enabled: e.target.checked })} />
               </td>
             </tr>
