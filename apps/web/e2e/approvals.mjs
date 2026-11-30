@@ -115,7 +115,7 @@ const rowOf = (page, action, currency) => page.evaluate(([a, c]) => {
   await nav(page, "Approvals");
   await page.waitForTimeout(1500);
   await page.getByRole("button", { name: /^Confirm .*olicy/ }).click();
-  await page.getByText("Nothing is waiting for approval.").waitFor({ timeout: 15000 });
+  await page.getByRole("button", { name: /^Confirm .*olicy/ }).waitFor({ state: "detached", timeout: 15000 }); // other pending items (from roles.mjs) may remain
   await page.screenshot({ path: `${out}/32-admin-policy-approved.png` });
   await nav(page, "Admin");
   await page.getByRole("tab", { name: "Policy" }).click();
@@ -156,7 +156,7 @@ const rowOf = (page, action, currency) => page.evaluate(([a, c]) => {
   await page.locator(".notice--pending").waitFor();
   await nav(page, "Approvals");
   await page.getByRole("button", { name: /^Confirm .*olicy/ }).click();
-  await page.getByText("Nothing is waiting for approval.").waitFor({ timeout: 15000 });
+  await page.getByRole("button", { name: /^Confirm .*olicy/ }).waitFor({ state: "detached", timeout: 15000 });
   await ctx.close();
 }
 // 8. staff_approval: the customer waits, cannot approve; sales approves; the result reaches the chat
@@ -184,7 +184,7 @@ const rowOf = (page, action, currency) => page.evaluate(([a, c]) => {
   await staff.page.screenshot({ path: `${out}/41-staff-panel.png` });
   check("staff panel shows the request with Approve", (await staff.page.getByRole("button", { name: /^Approve .*SoundPod/ }).count()) === 1);
   await staff.page.getByRole("button", { name: /^Approve .*SoundPod/ }).click();
-  await staff.page.getByText("Nothing is waiting for approval.").waitFor({ timeout: 15000 });
+  await staff.page.getByRole("button", { name: /^Approve .*SoundPod/ }).waitFor({ state: "detached", timeout: 15000 });
   await staff.page.screenshot({ path: `${out}/42-staff-approved.png` });
   await staff.ctx.close();
 
