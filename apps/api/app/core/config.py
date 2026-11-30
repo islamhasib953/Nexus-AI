@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     router_cache_ttl_seconds: int = Field(default=900, ge=0, le=86400)
     router_context_max_chars: int = Field(default=12000, ge=1000, le=100000)
     router_cache_enabled: bool = True
+    chat_engine: str = "pipeline"  # "pipeline" (5-agent A2A) or "legacy" (single routed agent)
     agent_max_iterations: int = Field(default=3, ge=1, le=10)
     agent_max_tokens: int = Field(default=2048, ge=128, le=16000)
     agent_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
