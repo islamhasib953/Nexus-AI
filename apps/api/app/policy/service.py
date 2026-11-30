@@ -148,6 +148,9 @@ def create_approval(db: Session, principal, kind, name, args, decision: Decision
             "summary": decision.summary,
         },
     )
+    from app.admin_settings.service import email_stub
+
+    email_stub(db, principal.organization_id, approval.id, payload)
     db.flush()
     return approval
 

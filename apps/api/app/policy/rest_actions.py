@@ -30,6 +30,7 @@ ROLES: dict[str, frozenset[str]] = {
     "knowledge_reindex": frozenset({"admin"}),
     "knowledge_delete": frozenset({"admin"}),
     "policy_edit": frozenset({"admin"}),
+    "admin_settings_edit": frozenset({"admin"}),
 }
 
 
@@ -82,6 +83,14 @@ def _policy(request, db, principal, params):
     return admin_policy.apply_policy(db, principal, admin_policy.PolicyBody(**params["body"]))
 
 
+def _agent_settings(request, db, principal, params):
+    from app.api.routes import admin_settings
+
+    return admin_settings.apply_settings(
+        db, principal, admin_settings.AgentSettingsBody(**params["body"])
+    )
+
+
 EXECUTORS: dict[str, Callable] = {
     "user_role_change": _role_change,
     "user_deactivate": _status,
@@ -90,6 +99,7 @@ EXECUTORS: dict[str, Callable] = {
     "knowledge_reindex": _knowledge(False),
     "knowledge_delete": _knowledge_delete,
     "policy_edit": _policy,
+    "admin_settings_edit": _agent_settings,
 }
 
 

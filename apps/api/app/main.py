@@ -13,11 +13,13 @@ from app.agents.pipeline import ChatPipeline
 from app.api.routes.a2a import router as a2a_router
 from app.api.routes.accounts import router as accounts_router
 from app.api.routes.admin_policy import router as admin_policy_router
+from app.api.routes.admin_settings import router as admin_settings_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import admin_router as knowledge_admin_router
 from app.api.routes.knowledge import router as knowledge_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tools import router as tools_router
 from app.api.routes.trace import router as trace_router
@@ -133,6 +135,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(tools_router)
     application.include_router(approvals_router)
     application.include_router(admin_policy_router)
+    application.include_router(admin_settings_router)
+    application.include_router(notifications_router)
     application.include_router(operations_router)
 
     @application.exception_handler(ApprovalRequired)
