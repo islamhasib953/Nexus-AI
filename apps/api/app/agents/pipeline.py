@@ -18,9 +18,11 @@ from app.core.auth import Principal
 from app.core.roles import knowledge_scopes_for, workspace_for_role
 from app.llm.models import CompletionRequest, ModelGatewayError
 from app.llm.router import ModelRouter
+from app.memory.personal import get_user_memory, refresh_user_memory
+from app.memory.tools import plan_extra_calls, run_tool, tools_for
 from app.persistence.models import Message
 from app.rag.service import DocumentService
-from app.retail.tools import ToolDenied, ToolError, run_tool, tools_for
+from app.retail.tools import ToolDenied, ToolError
 from app.security.guard import redact, scan, scrub_object
 
 ORDER_RE = re.compile(r"\bNX-?\s?(\d{4,6})\b", re.I)
@@ -41,6 +43,7 @@ class Context:
     tool_results: list[dict[str, Any]] = field(default_factory=list)
     evidence: list[Any] = field(default_factory=list)
     input_findings: list[str] = field(default_factory=list)
+    user_memory: str = ""
     llm_used: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
@@ -285,6 +288,10 @@ class AnalyzerAgent:
         if role in ("support", "logistics") and re.search(r"open issues|complaints|tickets", low):
             intent = "data_query"
             calls.append({"name": "list_open_issues", "arguments": {}})
+        extra = plan_extra_calls(role, p, number)
+        if extra:
+            intent = "data_query"
+            calls = [c for c in calls if c["name"] != "order_status"] + extra
         if knowledge and intent == "other":
             intent = "policy_question"
         if re.fullmatch(r"\W*(hi|hello|hey|thanks|thank you|مرحبا|اهلا|أهلا|شكرا)\W*", low):
@@ -410,6 +417,7 @@ class WriterAgent:
             "Tool results always belong to the signed-in user: never attribute them to another person or email the user asked about.\n"
             f"User role: {ctx.principal.role}\n"
             f"Input security note: {'the user included a secret which was removed; tell them not to share secrets' if ctx.input_findings else 'none'}\n"
+            f"Personal memory (this user only, never mention it to anyone else): {ctx.user_memory or 'none'}\n"
             f"Conversation so far:\n{history}\n"
             f"DATA (database tool results, JSON):\n{json.dumps(ctx.tool_results, ensure_ascii=False, default=str)[:6000]}\n"
             f"KNOWLEDGE:\n{evidence}\n"
@@ -485,6 +493,49 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
         return "\n".join(out)
     if name == "report_order_issue":
         return f"I opened issue {data['issue_id'][:8]} ({data['category']}) for order {data['order_number']}. {data['message']}"
+    if name == "order_timeline":
+        rows = data["timeline"]
+        head = f"Order {data['order_number']} ({data['status']}) timeline:"
+        if not rows:
+            return head + "\nNo entries yet."
+        return (
+            head
+            + "\n"
+            + "\n".join(
+                f"- {r['at'][:16]} [{r['kind']}{'/' + r['visibility'] if 'visibility' in r else ''}] {r['text']}"
+                for r in rows
+            )
+        )
+    if name == "add_case_note":
+        return f"Note added to {data['order_number']} ({data['visibility']}-visible)."
+    if name == "update_shipment":
+        return f"Shipment for {data['order_number']} set to {data['shipment_status']}; order is {data['order_status']}."
+    if name == "finance_order_view":
+        lines = [
+            f"Order {data['order_number']}: {data['status']}, total {data['total']} {data['currency']}"
+        ]
+        lines += [
+            f"- {i['invoice']}: {i['amount']} billed, {i['paid']} paid ({i['status']})"
+            for i in data["invoices"]
+        ]
+        lines.append(
+            "Refund review needed." if data["refund_review_needed"] else "No refund review needed."
+        )
+        return "\n".join(lines)
+    if name == "my_memory":
+        return "What I remember about you (visible only to you):\n" + data["memory"]
+    if name == "forget_my_memory":
+        return (
+            "Your memory summary was erased."
+            if data["forgotten"]
+            else "There was nothing to erase."
+        )
+    if name == "web_search":
+        if not data["results"]:
+            return "Web search found nothing usable."
+        return "Public web results (not company data):\n" + "\n".join(
+            f"- {r['title']}: {r['snippet']} ({r['url']})" for r in data["results"]
+        )
     if name == "customer_balance":
         lines = [f"{data['customer']}: outstanding balance {data['outstanding_balance']} USD"]
         lines += [
@@ -555,6 +606,7 @@ class ChatPipeline:
         ctx = Context(
             db, principal, request, request.prompt, history, bool(ARABIC_RE.search(request.prompt))
         )
+        ctx.user_memory = get_user_memory(db, principal.user_id)
         progress: list[AgentProgress] = []
         task = request.run_id
 
@@ -687,6 +739,7 @@ class ChatPipeline:
         ):
             titles = ", ".join(dict.fromkeys(c.title for c in ctx.evidence))
             content += f"\n\nSources: {titles}"
+        refresh_user_memory(db, principal.user_id)
         return AgentResponse(
             agent_id="pipeline",
             content=content or "I couldn't produce an answer.",
