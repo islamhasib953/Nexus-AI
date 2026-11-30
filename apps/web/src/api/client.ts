@@ -86,7 +86,7 @@ export function errorText(body: unknown, status: number): string {
   return `Request failed (${status})`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${base}${path}`, { ...init, headers });
@@ -97,7 +97,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
-const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+export const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export type Session = { access_token: string; user: Account };
 export const register = (email: string, password: string, full_name: string) => request<Session>("/api/v1/auth/register", json("POST", { email, password, full_name }));

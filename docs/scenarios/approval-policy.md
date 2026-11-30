@@ -138,6 +138,29 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | POST `/api/v1/approvals/{approval_id}/decline` | approval decision |
 | POST `/api/v1/approvals/{approval_id}/cancel` | own approval cancel |
 
+### Round 4: customer and staff features (gated through `run_tool`)
+
+New actions: `exchange_request` (customer confirms), `quote_update`, `quote_send`, `ticket_triage`,
+`shipment_exception_resolve` (defined in `app/policy/defaults_features.py`). These REST routes are
+allowlisted because each one calls a registered chat tool through `run_tool`, so the same gate and
+policy apply. A gated call answers 202 with the approval.
+
+| Route | Reason |
+| --- | --- |
+| POST  | calls chat tool save_address through run_tool, so the approval gate applies (own_data_write) |
+| PATCH  | calls chat tool save_address through run_tool, so the approval gate applies (own_data_write) |
+| DELETE  | calls chat tool delete_address through run_tool, so the approval gate applies (own_data_write) |
+| PUT  | calls chat tool set_preferences through run_tool, so the approval gate applies (own_data_write) |
+| POST  | calls chat tool request_return or request_exchange through run_tool, so the approval gate applies (return_request, exchange_request) |
+| POST  | calls chat tool create_quote through run_tool, so the approval gate applies (quote_update) |
+| POST  | calls chat tool send_quote through run_tool, so the approval gate applies (quote_send) |
+| POST  | calls chat tool set_quote_outcome through run_tool, so the approval gate applies (quote_update) |
+| POST  | calls chat tool triage_ticket through run_tool, so the approval gate applies (ticket_triage) |
+| POST  | calls chat tool update_issue_status through run_tool, so the approval gate applies (issue_update, issue_close) |
+| POST  | calls chat tool resolve_shipment_exception through run_tool, so the approval gate applies (shipment_exception_resolve) |
+| POST  | calls chat tool update_shipment_status through run_tool, so the approval gate applies (shipment_update, shipment_exception) |
+| POST  | calls chat tool decide_refund through run_tool, so the approval gate applies (refund_decision) |
+
 ## Known limits
 
 - Only the default policy text above is in English; approval messages are English for Arabic users.

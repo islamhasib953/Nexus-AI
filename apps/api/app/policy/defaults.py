@@ -376,6 +376,13 @@ ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/approvals/{approval_id}/decline"): "approval decision",
     ("POST", "/api/v1/approvals/{approval_id}/cancel"): "own approval cancel",
 }
+from app.features.routes_policy import ROUTE_ALLOWLIST_FEATURES  # noqa: E402
+
+ROUTE_ALLOWLIST.update(ROUTE_ALLOWLIST_FEATURES)
+
+from app.policy.defaults_features import register as _register_features  # noqa: E402
+
+_register_features(ACTIONS, TOOL_ACTIONS, rule, ActionSpec)
 
 DEFAULT_RULES: list[dict] = [
     {"action": name, **r} for name, spec in ACTIONS.items() for r in spec.rules

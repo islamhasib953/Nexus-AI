@@ -271,6 +271,9 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
                     description="Parcel has not moved for three days.",
                 )
             )
+    from app.features.seed import seed_features
+
+    seed_features(db)
     counts = {"users": len(STAFF_ACCOUNTS) + len(CUSTOMER_ACCOUNTS), "documents": 0}
     if documents is not None:
         admin = db.scalar(select(User).where(User.email == STAFF_ACCOUNTS[0][0]))

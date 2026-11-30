@@ -10,6 +10,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
+from app.features.tools import FEATURE_TOOLS
 from app.memory import personal, timeline
 from app.memory.models import CUSTOMER_VISIBLE, STAFF_ONLY
 from app.memory.search import SEARCH_ROLES, SearchRefused, web_search
@@ -224,6 +225,7 @@ EXTRA: dict[str, RetailTool] = {
 
 
 EXTRA.update(POLICY_TOOLS)
+EXTRA.update(FEATURE_TOOLS)
 
 
 def all_tools() -> dict[str, RetailTool]:
