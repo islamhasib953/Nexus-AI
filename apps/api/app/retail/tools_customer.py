@@ -5,6 +5,7 @@ for another customer's records answer exactly like a missing record.
 """
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 from sqlalchemy import func, or_, select
@@ -433,3 +434,24 @@ TOOLS.update(
         ]
     }
 )
+
+
+def _audited(original: RetailTool) -> RetailTool:
+    """Existing write tool kept as is, plus an audit row for who opened which issue."""
+
+    def run(db, principal, args):
+        result = original.run(db, principal, args)
+        audit(
+            db,
+            principal,
+            "issue.report",
+            "order_issue",
+            result["issue_id"],
+            {"order_number": result["order_number"], "category": result["category"]},
+        )
+        return result
+
+    return replace(original, run=run)
+
+
+TOOLS["report_order_issue"] = _audited(TOOLS["report_order_issue"])

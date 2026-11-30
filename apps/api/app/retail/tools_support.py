@@ -59,6 +59,33 @@ def clean_text(value, limit: int = 1000) -> str:
     return redact(str(value or "").strip()[:limit])
 
 
+def escalated_to(db: Session, issue: OrderIssue) -> str | None:
+    if issue.status != "escalated":
+        return None
+    row = db.scalar(
+        select(AuditLog)
+        .where(AuditLog.resource_id == issue.id, AuditLog.action == "issue.escalate")
+        .order_by(AuditLog.created_at.desc(), AuditLog.id.desc())
+        .limit(1)
+    )
+    return json.loads(row.details_json).get("to") if row else None
+
+
+def role_can_see(db: Session, role: str, issue: OrderIssue) -> bool:
+    """Support and admin see every issue; logistics and finance see their own categories
+    plus anything escalated to them (finance also sees every refund state)."""
+    if role == "logistics":
+        return issue.category in LOGISTICS_CATEGORIES or escalated_to(db, issue) == "logistics"
+    if role == "finance":
+        return (
+            issue.category in FINANCE_CATEGORIES
+            or issue.status.startswith("refund")
+            or issue.status == "refunded"
+            or escalated_to(db, issue) == "finance"
+        )
+    return True
+
+
 def get_issue(db: Session, principal: Principal, issue_id: str) -> OrderIssue:
     """Find an issue by full id or unique prefix (8+ chars). Customers only see their own."""
     key = (issue_id or "").strip().lower()
@@ -68,10 +95,7 @@ def get_issue(db: Session, principal: Principal, issue_id: str) -> OrderIssue:
     if _is_customer(principal):
         mine = _own_customer(db, principal).id
         rows = [r for r in rows if r.customer_id == mine]
-    if principal.role == "logistics":
-        rows = [r for r in rows if r.category in LOGISTICS_CATEGORIES]
-    if principal.role == "finance":
-        rows = [r for r in rows if r.category in FINANCE_CATEGORIES]
+    rows = [r for r in rows if role_can_see(db, principal.role, r)]
     if not rows:
         raise ToolError("Issue not found.")
     if len(rows) > 1:
@@ -218,11 +242,8 @@ def list_issues(db, principal, args):
         if order is None:
             return {"issues": [], "note": "No such order."}
         stmt = stmt.where(OrderIssue.order_id == order.id)
-    if principal.role == "logistics":
-        stmt = stmt.where(OrderIssue.category.in_(LOGISTICS_CATEGORIES))
-    if principal.role == "finance":
-        stmt = stmt.where(OrderIssue.category.in_(FINANCE_CATEGORIES))
-    rows = db.scalars(stmt.order_by(OrderIssue.created_at).limit(20)).all()
+    rows = db.scalars(stmt.order_by(OrderIssue.created_at).limit(500)).all()
+    rows = [r for r in rows if role_can_see(db, principal.role, r)][:20]
     return {"issues": [issue_row(db, i) for i in rows]}
 
 
