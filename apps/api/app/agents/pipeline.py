@@ -112,6 +112,8 @@ class AnalyzerAgent:
     def handle(self, message: A2AMessage, ctx: Context) -> A2AMessage:
         plan = self._with_llm(ctx) or self._heuristic(ctx)
         plan = self._sanitize(plan, ctx)
+        if not plan.get("tool_calls") and ctx.principal.role == "customer" and re.search(r"طلباتي|طلبي|اوردراتي|أوردراتي|my orders|my order history", ctx.prompt, re.I):
+            plan["tool_calls"] = [{"name": "my_orders", "arguments": {}}]
         ctx.plan = plan
         return A2AMessage("analyzer", message.sender, "result", plan, message.task_id)
 
