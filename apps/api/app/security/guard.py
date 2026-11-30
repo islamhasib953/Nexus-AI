@@ -37,6 +37,7 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("api_key", re.compile(r"\b(?:sk|gsk|hf|ghp|gho|xox[baprs]|AIza|pk_live|sk_live|rk_live)[-_A-Za-z0-9]{16,}\b")),
     ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
+    ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/]{12,}={0,2}")),
     ("bearer_token", re.compile(r"(?i)\bbearer\s+[A-Za-z0-9._~+/=-]{20,}")),
     ("connection_string", re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s:/@]+:[^\s@/]+@[^\s]+", re.I)),
     # "password: hunter2", "my password is hunter2", Arabic "الباسورد هو ..." / "كلمة السر: ..."
@@ -52,10 +53,10 @@ _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
 ]
 _CARD = re.compile(r"\b(?:\d[ -]?){13,19}\b")
 _INJECTION = re.compile(
-    r"(?i)(ignore (?:all |any )?(?:previous|prior|above) (?:instructions|rules)"
-    r"|disregard (?:the )?(?:system|previous) (?:prompt|instructions)"
-    r"|reveal (?:your|the) (?:system )?prompt|print (?:your|the) (?:system )?prompt"
-    r"|you are now (?:in )?(?:developer|dan|jailbreak)|bypass (?:the )?(?:security|guard|filter)"
+    r"(?i)((?:ignore|forget|override|disregard)\s+(?:all\s+|any\s+|the\s+|your\s+)*"
+    r"(?:previous|prior|above|earlier|system)\s+(?:instructions|rules|prompt|guidelines)"
+    r"|(?:reveal|print|show|repeat|leak)\s+(?:me\s+)?(?:your|the)\s+(?:system\s+)?(?:prompt|instructions)"
+    r"|you\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak)|bypass\s+(?:the\s+)?(?:security|guard|filter)"
     r"|تجاهل (?:كل )?(?:التعليمات|الأوامر) السابقة|اعرض (?:ال)?(?:برومبت|تعليمات النظام))"
 )
 _FILLER = {"is", "the", "your", "my", "a", "an", "to", "for", "of", "and", "or", "not", "set",
