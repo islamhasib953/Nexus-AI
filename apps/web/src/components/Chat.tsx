@@ -37,7 +37,7 @@ export function Welcome({ account, onPick, disabled }: { account: Account; onPic
   );
 }
 
-function Assistant({ m, t }: { m: View; t: (k: Key, v?: Record<string, string | number>) => string }) {
+function Assistant({ m, t, canDecide, onDecided }: { m: View; t: (k: Key, v?: Record<string, string | number>) => string; canDecide: boolean; onDecided: () => void }) {
   const [open, setOpen] = useState(0);
   const [copied, setCopied] = useState(false);
   const citations = m.citations.length ? m.citations : citationsFromText(m.content);
@@ -50,7 +50,7 @@ function Assistant({ m, t }: { m: View; t: (k: Key, v?: Record<string, string | 
           <ul>{m.steps.map((s, i) => <li key={i}><b>{(["guard", "analyzer", "data", "knowledge", "writer"].includes(s.agent) ? t(`agent.${s.agent}` as Key) : s.agent)}</b> {s.text}</li>)}</ul>
         </details>
       )}
-      <ToolCards results={m.tools} />
+      <ToolCards results={m.tools} canDecide={canDecide} onDecided={onDecided} />
       {m.content ? <Markdown text={m.content} onCite={citations.length ? (n) => setOpen((cur) => (cur === n ? 0 : n)) : undefined} /> : m.pending && <span className="typing" role="status" aria-label={t("chat.working")}><i /><i /><i /></span>}
       <Sources citations={citations} openIndex={open} onToggle={(n) => setOpen((cur) => (cur === n ? 0 : n))} />
       {!m.pending && m.content && <button type="button" className="link bubble__copy" onClick={copy}>{copied ? t("chat.copied") : t("chat.copy")}</button>}
@@ -175,7 +175,7 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
           {messages.map((m) => (
             <article key={m.id} data-mid={m.id} className={`bubble bubble--${m.role}${needle && !matches.includes(m.id) ? " bubble--dim" : ""}${needle && matches.includes(m.id) ? " bubble--hit" : ""}`}>
               <span className="bubble__who">{m.role === "user" ? t("chat.you") : t("chat.assistant")}</span>
-              {m.role === "user" ? <p dir="auto">{m.content}</p> : <Assistant m={m} t={t} />}
+              {m.role === "user" ? <p dir="auto">{m.content}</p> : <Assistant m={m} t={t} canDecide={staff} onDecided={() => void onReload()} />}
             </article>
           ))}
           <div ref={bottom} />

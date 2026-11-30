@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import * as client from "./client";
 import { clearAccessToken, getAccount, login, setAccessToken } from "./client";
 
 describe("API client", () => {
@@ -78,5 +79,38 @@ describe("API client extras", () => {
   it("fails when the stream cannot open", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: false, body: null }));
     await expect(streamRun({ id: "r", conversation_id: "c", status: "q", events_url: "/e" }, () => undefined)).rejects.toThrow("Unable to open");
+  });
+});
+
+describe("approval and policy calls", () => {
+  const ok = (body: unknown) => { const f = vi.spyOn(globalThis, "fetch"); f.mockReset(); return f.mockImplementation(async () => new Response(JSON.stringify(body), { status: 200 })); };
+  it("posts approve and decline without a body and lists approvals", async () => {
+    const f = ok({ status: "approved" });
+    await client.approveApproval("a/1");
+    expect(f.mock.calls[0][0]).toContain("/api/v1/approvals/a%2F1/approve");
+    expect(f.mock.calls[0][1]).toMatchObject({ method: "POST" });
+    expect(f.mock.calls[0][1]?.body).toBeUndefined();
+    await client.declineApproval("a1");
+    expect(f.mock.calls[1][0]).toContain("/approvals/a1/decline");
+    await client.listApprovals();
+    expect(f.mock.calls[2][0]).toContain("/api/v1/approvals");
+  });
+  it("reads policy in any of its shapes and sends rules with PUT", async () => {
+    const rule = { action: "x", role: "customer", currency: "EGP", threshold: 1, mode: "none" as const };
+    ok([rule]);
+    expect(await client.getPolicy()).toEqual([rule]);
+    ok({ rules: [rule] });
+    expect(await client.getPolicy()).toEqual([rule]);
+    ok({ items: [rule] });
+    expect(await client.getPolicy()).toEqual([rule]);
+    ok({});
+    expect(await client.getPolicy()).toEqual([]);
+    const f = ok({});
+    await client.putPolicy([rule]);
+    expect(f.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify({ rules: [rule] }) });
+  });
+  it("throws ApiError with the status", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ detail: "Approval is expired or not pending." }), { status: 409 }));
+    await expect(client.approveApproval("a")).rejects.toMatchObject({ status: 409, message: "Approval is expired or not pending." });
   });
 });

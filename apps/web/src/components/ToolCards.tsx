@@ -2,6 +2,7 @@ import { ReactNode } from "react";
 
 import type { ToolResult } from "../api/client";
 import { Key, useI18n } from "../lib/i18n";
+import ApprovalCard, { approvalFromData } from "./ApprovalCard";
 
 type Row = Record<string, unknown>;
 type T = (key: Key, vars?: Record<string, string | number>) => string;
@@ -131,8 +132,12 @@ const INVOICE_COLS: Col[] = [
   { key: "status", label: "card.status", render: (r) => <Stamp status={r.status} /> },
 ];
 
-export function ToolCard({ result }: { result: ToolResult }) {
+export function ToolCard({ result, canDecide, onDecided }: { result: ToolResult; canDecide?: boolean; onDecided?: () => void }) {
   const { t, lang } = useI18n();
+  if (result.data?.status === "approval_required") {
+    const info = approvalFromData(result.data);
+    if (info) return <ApprovalCard info={info} canDecide={canDecide} onDecided={onDecided} />;
+  }
   if (!result.ok) return <aside className="card card--denied" role="note"><b>{t("card.denied")}</b> <span dir="auto">{text(result.error)}</span></aside>;
   const d = result.data ?? {};
   switch (result.tool) {
@@ -284,7 +289,7 @@ function GenericCard({ tool, data, lang, t }: { tool: string; data: Row; lang: s
   );
 }
 
-export default function ToolCards({ results }: { results: ToolResult[] }) {
+export default function ToolCards({ results, canDecide, onDecided }: { results: ToolResult[]; canDecide?: boolean; onDecided?: () => void }) {
   if (!results.length) return null;
-  return <div className="cards">{results.map((r, i) => <ToolCard key={i} result={r} />)}</div>;
+  return <div className="cards">{results.map((r, i) => <ToolCard key={i} result={r} canDecide={canDecide} onDecided={onDecided} />)}</div>;
 }

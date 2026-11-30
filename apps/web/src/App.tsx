@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 
 import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, renameConversation } from "./api/client";
 import Admin from "./components/Admin";
+import ApprovalsPanel from "./components/ApprovalsPanel";
 import AuthScreen from "./components/AuthScreen";
 import Chat from "./components/Chat";
 import Sidebar, { Page } from "./components/Sidebar";
@@ -63,7 +64,7 @@ function Shell() {
           <button className="btn btn--ghost" aria-label={t("app.menu")} aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((v) => !v)}>☰</button>
           <strong>Nexus Retail</strong>
         </div>
-        {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : active ? (
+        {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : page === "approvals" && account.workspace === "internal" ? <ApprovalsPanel staff /> : active ? (
           <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} key={active.id} />
         ) : (
           <div className="empty empty--page"><Welcome account={account} /><button className="btn btn--primary" onClick={newChat}>{t("app.startChat")}</button>{error && <p className="alert" role="alert">{t(error)}</p>}</div>

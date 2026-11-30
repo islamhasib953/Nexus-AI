@@ -17,7 +17,14 @@ export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
 export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };
 export type AdminUser = Account & { is_active: boolean };
-export type Approval = { id: string; action_type: string; status: string; expires_at: string };
+export type ApprovalMode = "self_confirm" | "staff_approval";
+export type Approval = {
+  id: string; action_type: string; status: string; expires_at: string;
+  mode?: ApprovalMode; summary?: string; amount?: number | string; currency?: string; reason?: string; requested_by?: string; requested_by_name?: string;
+};
+export type ApprovalDecision = { status: string; result?: Record<string, unknown> };
+export type PolicyMode = "self_confirm" | "staff_approval" | "none";
+export type PolicyRule = { action: string; role: string; currency: string; threshold: number; mode: PolicyMode };
 export type OperationsOverview = {
   generated_at: string;
   window_hours: number;
@@ -43,6 +50,11 @@ export const hasToken = () => Boolean(token);
 export function setAccessToken(value: string) { token = value; storage?.setItem("nexus_access_token", value); }
 export function clearAccessToken() { token = ""; storage?.removeItem("nexus_access_token"); }
 
+export class ApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.status = status; }
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -50,7 +62,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (!response.ok) {
     const body = await response.json().catch(() => null);
     const detail = body?.error?.message ?? body?.detail;
-    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${response.status})`, response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -90,6 +102,15 @@ export function adminUploadKnowledge(scope: string, file: File) {
   return request<KnowledgeDoc>("/api/v1/admin/knowledge/upload", { method: "POST", body: form });
 }
 export const adminDeleteKnowledge = (id: string) => request<void>(`/api/v1/admin/knowledge/${id}`, { method: "DELETE" });
+export const listApprovals = () => request<{ items: Approval[] }>("/api/v1/approvals");
+export const approveApproval = (id: string) => request<ApprovalDecision>(`/api/v1/approvals/${encodeURIComponent(id)}/approve`, { method: "POST" });
+export const declineApproval = (id: string) => request<ApprovalDecision>(`/api/v1/approvals/${encodeURIComponent(id)}/decline`, { method: "POST" });
+// GET may answer {rules}, {items} or a bare array; PUT sends {rules}.
+export async function getPolicy(): Promise<PolicyRule[]> {
+  const body = await request<PolicyRule[] | { rules?: PolicyRule[]; items?: PolicyRule[] }>("/api/v1/admin/policy");
+  return Array.isArray(body) ? body : body.rules ?? body.items ?? [];
+}
+export const putPolicy = (rules: PolicyRule[]) => request<unknown>("/api/v1/admin/policy", json("PUT", { rules }));
 export const getOperationsOverview = () => request<OperationsOverview>("/api/v1/operations/overview");
 
 export async function streamRun(run: Run, onEvent: (type: string, data: Record<string, unknown>) => void) {

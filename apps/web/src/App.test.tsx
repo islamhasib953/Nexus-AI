@@ -127,4 +127,16 @@ describe("App", () => {
     await userEvent.click(screen.getByTitle("A"));
     expect(container.querySelector(".app--nav")).toBeNull();
   });
+
+  it("opens the approvals panel for staff", async () => {
+    client.setAccessToken("t");
+    vi.spyOn(client, "getAccount").mockResolvedValue({ ...admin, role: "sales" });
+    vi.spyOn(client, "listConversations").mockResolvedValue({ items: [conv("c1", "First")] });
+    vi.spyOn(client, "getConversation").mockResolvedValue(detail("c1", "First"));
+    vi.spyOn(client, "listApprovals").mockResolvedValue({ items: [] });
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Approvals" }));
+    expect(await screen.findByText("Pending approvals")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing is waiting for approval.")).toBeInTheDocument();
+  });
 });
