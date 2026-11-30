@@ -13,6 +13,7 @@ from app.api.routes.accounts import router as accounts_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
+from app.api.routes.knowledge import admin_router as knowledge_admin_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tools import router as tools_router
@@ -28,7 +29,7 @@ from app.core.middleware import (
 )
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
-from app.rag.embeddings import HashEmbeddingModel, OpenAICompatibleEmbeddingModel
+from app.rag.embeddings import FastEmbedModel, HashEmbeddingModel, OpenAICompatibleEmbeddingModel
 from app.rag.service import DocumentService
 from app.rag.vector_store import QdrantVectorStore
 from app.routing.smart_router import SmartRequestRouter
@@ -88,6 +89,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.smart_router = SmartRequestRouter(settings, application.state.model_router)
     if settings.embedding_provider == "hash":
         embedder = HashEmbeddingModel(settings.embedding_dimensions)
+    elif settings.embedding_provider == "fastembed":
+        embedder = FastEmbedModel(settings.embedding_model_id)
     else:
         embedder = OpenAICompatibleEmbeddingModel(
             settings.embedding_base_url,
@@ -116,6 +119,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(workspace_router)
     application.include_router(accounts_router)
     application.include_router(knowledge_router)
+    application.include_router(knowledge_admin_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
     application.include_router(operations_router)

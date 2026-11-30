@@ -44,8 +44,8 @@ class Settings(BaseSettings):
     rag_chunk_size: int = Field(default=900, ge=200, le=4000)
     rag_default_top_k: int = Field(default=5, ge=1, le=20)
     rag_min_score: float = Field(default=0.12, ge=-1, le=1)
-    embedding_provider: str = "hash"
-    embedding_model_id: str = "hash-embedding-v1"
+    embedding_provider: str = "fastembed"
+    embedding_model_id: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embedding_base_url: str = ""
     embedding_api_key: str = ""
     embedding_dimensions: int = Field(default=128, ge=8, le=4096)
@@ -101,7 +101,7 @@ class Settings(BaseSettings):
                 raise ValueError("Production identity issuer, audience, and JWKS URL are required.")
             if self.embedding_provider == "hash":
                 raise ValueError("Hash embeddings are not allowed in production.")
-        if self.embedding_provider != "hash" and not self.embedding_base_url:
+        if self.embedding_provider not in {"hash", "fastembed"} and not self.embedding_base_url:
             raise ValueError("A base URL is required for the configured embedding provider.")
         return self
 
