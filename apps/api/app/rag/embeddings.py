@@ -100,7 +100,7 @@ class FastEmbedModel:
 
     model_id = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     dimensions = 384
-    min_score = 0.3
+    min_score = 0.25  # see docs/qdrant.md (EN+AR check: 0.25 answers all, refuses off-topic)
     _shared: dict[str, Any] = {}
 
     def __init__(self, model_id: str | None = None) -> None:

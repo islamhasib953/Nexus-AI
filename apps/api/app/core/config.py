@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -44,6 +45,10 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     qdrant_url: str = ""
     qdrant_collection: str = "nexus_chunks"
+    qdrant_path: str = ""
+    qdrant_api_key: str = ""
+    # "qdrant" (default) or "db" (embedding_json cosine; only when set explicitly)
+    rag_backend: Literal["qdrant", "db"] = "qdrant"
     mcp_remote_url: str = ""
     tool_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
     rag_chunk_size: int = Field(default=900, ge=200, le=4000)
@@ -116,6 +121,8 @@ class Settings(BaseSettings):
                 raise ValueError("Production identity issuer, audience, and JWKS URL are required.")
             if self.embedding_provider == "hash":
                 raise ValueError("Hash embeddings are not allowed in production.")
+            if self.rag_backend == "qdrant" and not (self.qdrant_url or self.qdrant_path):
+                raise ValueError("Set QDRANT_URL (or QDRANT_PATH) for retrieval in production.")
         if self.embedding_provider not in {"hash", "fastembed"} and not self.embedding_base_url:
             raise ValueError("A base URL is required for the configured embedding provider.")
         return self

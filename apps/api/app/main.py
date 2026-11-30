@@ -101,7 +101,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.embedding_api_key,
         )
     application.state.documents = DocumentService(
-        QdrantVectorStore(settings.qdrant_url, settings.qdrant_collection), embedder
+        QdrantVectorStore.from_settings(settings), embedder, backend=settings.rag_backend
     )
     application.state.orchestrator = Orchestrator(
         settings, application.state.smart_router, application.state.documents
