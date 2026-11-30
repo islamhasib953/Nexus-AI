@@ -1,14 +1,14 @@
 """case timeline, per-user memory, web search log
 
-Revision ID: 0011_shared_memory_search
-Revises: 0010_accounts_retail_scope
+Revision ID: 0014_shared_memory_search
+Revises: 0011_message_meta
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0011_shared_memory_search"
-down_revision = "0010_accounts_retail_scope"
+revision = "0014_shared_memory_search"
+down_revision = "0011_message_meta"
 branch_labels = None
 depends_on = None
 
