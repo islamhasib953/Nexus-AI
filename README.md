@@ -4,23 +4,7 @@ Enterprise multi-agent AI platform foundation. The repository follows the projec
 
 ## Current status
 
-- Phase 0: discovery and project charter — complete.
-- Phase 1: system architecture and technical design — complete.
-- Phase 2: repository, development environment, and engineering foundations — complete.
-- Phase 3: frontend workspace and core backend APIs — complete.
-- Phase 4: durable execution and persistence for multi-turn agent workflows — complete.
-- Phase 5: LLM gateway, model registry, and routing safeguards — complete.
-- Phase 6: smart request router, context selection, and caching — complete.
-- Phase 7: agent framework and initial specialized agents — complete.
-- Phase 8: RAG, document ingestion, and knowledge security — complete.
-- Phase 9: MCP-shaped tool integration and controlled action execution — complete.
-- Phase 10: policy, approvals, audit, and security hardening — complete.
-- Phase 11: bounded domain-agent portfolio — complete.
-- Phase 12: local quality/release-readiness verification — complete; production blocked.
-- Phase 13: AWS deployment artifacts and CI/CD — complete locally; AWS deployment blocked.
-- Phase 14: internal observability, operational runbooks, and scaling roadmap — complete locally; shared production telemetry is blocked on AWS provisioning.
-
-External providers, production data, live business mutations, and AWS resources are not configured in this workspace.
+A working local build with: customer and staff (sales, finance, support, logistics, admin) accounts, a 5-agent A2A chat pipeline, role-scoped retail data tools, scoped RAG (private files, customer KB, department KB, company KB), a secret/injection guard, audit log, and a web UI. It is verified locally on SQLite with a mock model and hash embeddings only. PostgreSQL, Docker, real LLM providers and AWS are **untested**. See [docs/PROJECT_STATUS.md](docs/PROJECT_STATUS.md) for the honest breakdown.
 
 ## Repository layout
 
@@ -34,18 +18,48 @@ scripts/       # Repeatable validation and developer tooling
 infra/         # Development and future deployment configuration
 ```
 
-## Local setup
+## Run locally (no Docker, no Postgres)
 
-Prerequisites: Node.js 22+, npm 11+, and uv. Docker Desktop is optional for the Phase 2 skeleton but required to start the Compose PostgreSQL/Redis services. Python is installed and managed by uv for the API environment.
+Prerequisites: Node.js 22+, npm, and [uv](https://docs.astral.sh/uv/).
 
-1. Copy `.env.example` to `.env` and keep credentials empty unless you explicitly configure a provider.
-2. Install and lock backend dependencies with `uv sync --directory apps/api`.
-3. Install frontend dependencies with `npm ci --prefix apps/web`.
-4. Start the API with `uv run --directory apps/api uvicorn app.main:app --reload`.
-5. Start the web workspace with `npm run dev --prefix apps/web`.
-6. Open `http://localhost:5173`; the workspace calls the API health endpoint and displays its status.
+```bash
+cp .env.example .env                      # keep keys empty; mock model + SQLite by default
+cd apps/api
+uv sync --python 3.12
+export IDENTITY_PROVIDER=local            # real email/password accounts (not dev profiles)
+export CHAT_ENGINE=pipeline
+export DATABASE_URL=sqlite:///./data/nexus.db
+uv run python scripts/seed_demo.py        # creates tables, demo users, retail data, knowledge
+uv run uvicorn app.main:app --reload      # API on http://localhost:8000
+```
 
-Alternatively, after installing Docker Desktop, run `docker compose up --build` from the repository root.
+In a second terminal:
+
+```bash
+cd apps/web
+npm ci
+npm run dev                               # UI on http://localhost:5173
+```
+
+Only free or local models are used. `MODEL_PROVIDER=mock` is the default; set a free-tier provider key in `.env` only if you want a real model. Never commit `.env`.
+
+### Demo accounts
+
+All demo accounts share one **demo-only** password: `Nexus#Demo2026`. Change `SEED_PASSWORD` before seeding anywhere that is not your own machine, and never use this password outside a demo.
+
+| Role | Email |
+| --- | --- |
+| Admin | admin@nexusretail.test |
+| Sales | sales@nexusretail.test |
+| Finance | finance@nexusretail.test |
+| Support | support@nexusretail.test |
+| Logistics | logistics@nexusretail.test |
+| Customer | ana.customer@example.test |
+| Customer | omar.customer@example.test |
+
+New sign-ups are always customers. Only an admin can change a role.
+
+Try: as Ana, "Where is my order NX-...?" (own orders only); as Finance, "outstanding balance for Ana Mostafa"; as Sales, the same question is refused.
 
 ## Validation commands
 
