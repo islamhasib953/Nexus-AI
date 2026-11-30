@@ -15,9 +15,9 @@ const CUSTOMER: RoleProfile = {
     ar: "اسأل عن طلباتك أو التوصيل أو الإرجاع أو الأسعار. أرفق إيصالًا أو ضمانًا واسأل عنه. ملفاتك تبقى خاصة بك.",
   },
   prompts: {
-    en: ["Where is my order?", "Show my recent orders", "What is the return policy?", "How much is the AeroBook 14 Laptop?"],
-    ar: ["أين طلبي؟", "اعرض لي طلباتي الأخيرة", "ما هي سياسة الإرجاع؟", "كم سعر AeroBook 14؟"],
-  },
+      en: ["Where is my order?", "What is the status of my orders?", "What is the return policy?", "How much is the AeroBook 14 Laptop?"],
+      ar: ["أين طلبي؟", "ما حالة طلباتي؟", "ما هي سياسة الإرجاع؟", "كم سعر AeroBook 14؟"],
+    },
 };
 
 export const ROLE_PROFILES: Record<string, RoleProfile> = {
@@ -30,8 +30,8 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       ar: "ابحث عن العملاء وسجل الطلبات والأكثر مبيعًا. تظهر الأسعار والهوامش حسب صلاحيات دورك.",
     },
     prompts: {
-      en: ["Show me the top selling products", "Tell me about customer Ana Mostafa", "Price and margin for the Orbit S5 Smartphone", "Show open orders"],
-      ar: ["اعرض أكثر المنتجات مبيعًا", "أخبرني عن العميلة Ana Mostafa", "السعر والهامش لهاتف Orbit S5", "اعرض الطلبات المفتوحة"],
+      en: ["Tell me about customer Ana Mostafa", "Price and margin for the Orbit S5 Smartphone", "Show low stock products", "What is the discount approval policy?"],
+      ar: ["سعر هاتف Orbit S5", "ما هي سياسة الخصم؟", "Tell me about customer Ana Mostafa", "Show low stock products"],
     },
   },
   finance: {
@@ -43,7 +43,7 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
     },
     prompts: {
       en: ["Summarize unpaid invoices", "Outstanding balance for Ana Mostafa", "Revenue summary", "List overdue invoices"],
-      ar: ["لخّص الفواتير غير المدفوعة", "الرصيد المستحق على Ana Mostafa", "ملخص الإيرادات", "اعرض الفواتير المتأخرة"],
+      ar: ["لخّص الفواتير غير المدفوعة", "Outstanding balance for Ana Mostafa", "ملخص الإيرادات", "List overdue invoices"],
     },
   },
   support: {
@@ -54,8 +54,8 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       ar: "المشكلات المفتوحة وبحث الطلبات وملفات العملاء مع السياسة المطبقة.",
     },
     prompts: {
-      en: ["Which tickets are open?", "Tell me about customer Omar", "What is the refund policy?", "Show open orders"],
-      ar: ["ما هي التذاكر المفتوحة؟", "أخبرني عن العميل Omar", "ما هي سياسة الاسترداد؟", "اعرض الطلبات المفتوحة"],
+      en: ["Which tickets are open?", "Tell me about customer Ana Mostafa", "What is the refund policy?", "Which shipments are delayed?"],
+      ar: ["Which tickets are open?", "ما هي سياسة الاسترداد؟", "Tell me about customer Ana Mostafa", "Which shipments are delayed?"],
     },
   },
   logistics: {
@@ -66,8 +66,8 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       ar: "تابع الشحنات والتأخيرات ومستويات المخزون المنخفضة.",
     },
     prompts: {
-      en: ["Which shipments are delayed?", "Show shipments in transit", "Which products are low on stock?", "Stock of SoundPod Wireless Earbuds"],
-      ar: ["ما هي الشحنات المتأخرة؟", "اعرض الشحنات قيد النقل", "ما المنتجات منخفضة المخزون؟", "مخزون سماعات SoundPod"],
+      en: ["Which shipments are delayed?", "Show shipments in transit", "Show low stock products", "Stock of SoundPod Wireless Earbuds"],
+      ar: ["ما هي الشحنات المتأخرة؟", "Show low stock products", "Which tickets are open?", "كم مخزون SoundPod Wireless Earbuds؟"],
     },
   },
   admin: {
@@ -78,8 +78,8 @@ export const ROLE_PROFILES: Record<string, RoleProfile> = {
       ar: "وصول كامل عبر الأقسام. استخدم صفحة الإدارة للمستخدمين والمعرفة وحالة الخدمة.",
     },
     prompts: {
-      en: ["Revenue summary", "Which tickets are open?", "Which shipments are delayed?", "Show me the top selling products"],
-      ar: ["ملخص الإيرادات", "ما هي التذاكر المفتوحة؟", "ما هي الشحنات المتأخرة؟", "اعرض أكثر المنتجات مبيعًا"],
+      en: ["Tell me about customer Ana Mostafa", "What is the refund policy?", "Price of the Orbit S5 Smartphone", "How do approval limits work?"],
+      ar: ["ما هي سياسة الاسترداد؟", "Tell me about customer Ana Mostafa", "سعر هاتف Orbit S5", "كيف تعمل حدود الموافقة؟"],
     },
   },
 };

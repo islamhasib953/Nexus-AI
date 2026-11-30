@@ -56,7 +56,7 @@ export function Markdown({ text, onCite }: { text: string; onCite?: (n: number) 
       blocks.push(<pre key={key++} dir="ltr"><code>{body.join("\n")}</code></pre>);
       continue;
     }
-    const heading = line.match(/^(#{1,4})\s+(.+)$/);
+    const heading = line.length <= 90 ? line.match(/^(#{1,4})\s+(.+)$/) : null;
     if (heading) {
       const level = Math.min(heading[1].length + 2, 6);
       const Tag = `h${level}` as "h3" | "h4" | "h5" | "h6";
