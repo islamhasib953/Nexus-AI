@@ -14,6 +14,8 @@ export default function App() {
   const [active, setActive] = useState<ConversationDetail | null>(null);
   const [page, setPage] = useState<Page>("chat");
   const [error, setError] = useState("");
+  const [loadingList, setLoadingList] = useState(true);
+  const [navOpen, setNavOpen] = useState(false);
 
   const refreshList = useCallback(async () => { setItems((await listConversations()).items); }, []);
   const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError("That conversation is unavailable."); } }, []);
@@ -24,25 +26,40 @@ export default function App() {
   }, []);
   useEffect(() => {
     if (!account) return;
-    refreshList().then(async () => { const list = (await listConversations()).items; if (list[0]) await open(list[0].id); }).catch(() => setError("Could not load conversations."));
-  }, [account, refreshList, open]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const list = (await listConversations()).items;
+        if (cancelled) return;
+        setItems(list);
+        if (list[0]) { const detail = await getConversation(list[0].id); if (!cancelled) setActive(detail); }
+      } catch { if (!cancelled) setError("Could not load conversations."); }
+      finally { if (!cancelled) setLoadingList(false); }
+    })();
+    return () => { cancelled = true; };
+  }, [account]);
 
-  const newChat = async () => { const c = await createConversation(); await refreshList(); await open(c.id); };
-  const signOut = () => { clearAccessToken(); setAccount(null); setActive(null); setItems([]); setPage("chat"); };
+  const newChat = async () => { try { const c = await createConversation(); await refreshList(); await open(c.id); } catch { setError("Could not start a new chat."); } };
+  const signOut = () => { clearAccessToken(); setAccount(null); setActive(null); setItems([]); setPage("chat"); setNavOpen(false); setLoadingList(true); };
 
   if (booting) return <main className="boot">Loading…</main>;
   if (!account) return <AuthScreen onSignedIn={setAccount} />;
   return (
-    <div className="app">
-      <Sidebar account={account} items={items} activeId={active?.id ?? ""} page={page} onPage={setPage} onSelect={open} onNew={newChat}
+    <div className={navOpen ? "app app--nav" : "app"}>
+      <button className="scrim" aria-label="Close menu" tabIndex={-1} onClick={() => setNavOpen(false)} />
+      <Sidebar account={account} items={items} loading={loadingList} activeId={active?.id ?? ""} page={page} onPage={(p) => { setPage(p); setNavOpen(false); }} onSelect={(id) => { setNavOpen(false); return open(id); }} onNew={() => { setNavOpen(false); return newChat(); }}
         onRename={async (id, title) => { await renameConversation(id, title); await refreshList(); if (active?.id === id) await open(id); }}
         onDelete={async (id) => { await deleteConversation(id); await refreshList(); if (active?.id === id) { const rest = (await listConversations()).items; if (rest[0]) await open(rest[0].id); else setActive(null); } }}
         onSignOut={signOut} />
       <main className="main">
+        <div className="topbar">
+          <button className="btn btn--ghost" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((v) => !v)}>☰</button>
+          <strong>Nexus Retail</strong>
+        </div>
         {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : active ? (
-          <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} />
+          <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} key={active.id} />
         ) : (
-          <div className="empty empty--page"><h3>Welcome{account.full_name ? `, ${account.full_name.split(" ")[0]}` : ""}</h3><p>Start a new chat to ask about orders, prices or policies.</p><button className="btn btn--primary" onClick={newChat}>Start a chat</button>{error && <p className="alert">{error}</p>}</div>
+          <div className="empty empty--page"><h3>Welcome{account.full_name ? `, ${account.full_name.split(" ")[0]}` : ""}</h3><p>Start a new chat to ask about orders, prices or policies.</p><button className="btn btn--primary" onClick={newChat}>Start a chat</button>{error && <p className="alert" role="alert">{error}</p>}</div>
         )}
       </main>
     </div>
