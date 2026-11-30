@@ -25,6 +25,17 @@ from app.rag.extract import extract_text
 from app.rag.service import DocumentService, workspace_for_scope
 
 ORG = "nexus-retail"
+_EXTRACT_CACHE: dict[tuple[str, int, int], str] = {}
+
+
+def _cached_extract(filename: str, data: bytes) -> str:
+    """PDF text extraction is slow; seeding repeats it, so keep results per process."""
+    key = (filename, len(data), hash(data))
+    if key not in _EXTRACT_CACHE:
+        _EXTRACT_CACHE[key] = extract_text(filename, data)
+    return _EXTRACT_CACHE[key]
+
+
 BASE_CURRENCY = "EGP"  # Nexus Retail base currency; amounts are stored in EGP, never converted.
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "seed_data" / "knowledge"
 # Manifest audience name -> stored document scope (see seed_data/knowledge/manifest.yaml).
@@ -282,7 +293,7 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
                 workspace=workspace_for_scope(scope),
                 scope=scope,
                 title=entry["title"],
-                content=extract_text(filename, data),
+                content=_cached_extract(filename, data),
                 source_type="seed",
                 source_uri=f"seed_data/knowledge/{entry['file']}",
                 metadata_value={
