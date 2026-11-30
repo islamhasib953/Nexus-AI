@@ -206,6 +206,14 @@ def review_draft(
                 )
             )
     if from_model and draft.strip():
+        if draft.lstrip()[:1] in ("{", "["):
+            items.append(
+                send_back(
+                    "other",
+                    "Draft is raw JSON, not an answer.",
+                    "Write plain sentences in the user's language; do not paste data structures.",
+                )
+            )
         if arabic and not ARABIC_RE.search(draft):
             items.append(
                 send_back("wrong_language", "User wrote Arabic; the answer must be in Arabic.")

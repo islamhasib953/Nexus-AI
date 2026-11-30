@@ -211,3 +211,21 @@ def test_template_renders_tool_data_with_count_fields():
 
     out = _render_tool("sales_summary", {"orders": 12, "by_status": {"paid": 7}}, False)
     assert isinstance(out, str) and "12" in out
+
+
+def test_rules_send_back_a_raw_json_draft():
+    from app.agents.collab import review_draft
+
+    verdict = review_draft(
+        '{"orders": 13, "orders_value": 610267.0}',
+        prompt="Give me a revenue summary",
+        arabic=False,
+        tool_results=[{"ok": True, "data": {"orders": 13, "orders_value": 610267.0}}],
+        evidence_text="",
+        from_model=True,
+    )
+    assert verdict["verdict"] == "revise" and "JSON" in verdict["reason"]
+    ok = review_draft("Revenue is 610267.0 across 13 orders.", prompt="Give me a revenue summary", arabic=False,
+                      tool_results=[{"ok": True, "data": {"orders": 13, "orders_value": 610267.0}}],
+                      evidence_text="", from_model=True)  # fmt: skip
+    assert ok["verdict"] == "approve"
