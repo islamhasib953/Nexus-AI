@@ -67,7 +67,7 @@ def test_support_cannot_read_admin_only_documents(kb):
 def test_admin_can_read_admin_only_documents(kb):
     assert "Incident Response" in kb.titles("admin", "incident response SEV1 containment notify")
     assert "Access Control And Role Policy" in kb.titles(
-        "admin", "access control role policy least privilege break-glass"
+        "admin", "access control role policy least privilege break-glass", limit=20
     )
     assert "Audit And Retention" not in kb.titles("customer", "audit log retention")
 

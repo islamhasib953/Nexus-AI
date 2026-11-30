@@ -671,7 +671,7 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
             + f"{data['orders_value']}, invoiced {data['invoiced']}, collected {data['collected']}, outstanding {data['outstanding']} EGP."
         )
     for key in ("orders", "invoices", "issues", "shipments", "low_stock"):
-        if key in data:
+        if key in data and isinstance(data[key], list):
             rows = data[key]
             return f"{key.replace('_', ' ').title()} ({len(rows)}):\n" + "\n".join(
                 "- "

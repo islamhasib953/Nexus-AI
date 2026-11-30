@@ -107,9 +107,13 @@ def load_manifest() -> list[dict]:
 
 
 def _manifest_file(entry: dict) -> tuple[str, bytes]:
-    """The PDF when it exists (read through the normal extract path), else its Markdown source."""
-    pdf = KNOWLEDGE_DIR / entry["file"]
-    path = pdf if pdf.is_file() else KNOWLEDGE_DIR / entry["source"]
+    """The Markdown source when it exists, else the PDF.
+
+    PDF text extraction returns Arabic in visual (reversed) order, which breaks retrieval and answers in
+    Arabic. The PDF stays the document of record (source_uri); its Markdown source feeds the index.
+    """
+    md = KNOWLEDGE_DIR / entry["source"]
+    path = md if md.is_file() else KNOWLEDGE_DIR / entry["file"]
     return path.name, path.read_bytes()
 
 

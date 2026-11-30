@@ -203,3 +203,11 @@ def test_tool_needing_approval_shows_policy_in_trace(tmp_path):
     assert results and results[0]["payload"]["results"][0]["policy"] == "approval_required"
     assert body["summary"]["approval_required"] is True
     assert body["summary"]["approved"] is True
+
+
+def test_template_renders_tool_data_with_count_fields():
+    """Regression (live Groq run): a tool result whose 'orders' key is a count, not a list, must not crash."""
+    from app.agents.pipeline import _render_tool
+
+    out = _render_tool("sales_summary", {"orders": 12, "by_status": {"paid": 7}}, False)
+    assert isinstance(out, str) and "12" in out
