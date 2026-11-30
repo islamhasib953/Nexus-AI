@@ -6,6 +6,9 @@ from app.persistence.database import Base
 from sqlalchemy import engine_from_config, pool
 
 config = context.config
+from app.core.config import get_settings  # noqa: E402
+
+config.set_main_option("sqlalchemy.url", get_settings().database_url.replace("%", "%%"))
 if config.config_file_name:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata
