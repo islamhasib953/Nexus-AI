@@ -125,8 +125,12 @@ def _decode(value: str) -> bytes:
     return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4))
 
 
-def issue_token(principal: Principal, settings: Settings) -> str:
-    if not settings.dev_auth_enabled or settings.app_env == "production":
+def issue_token(
+    principal: Principal, settings: Settings, allow_account_tokens: bool = False
+) -> str:
+    if not allow_account_tokens and (
+        not settings.dev_auth_enabled or settings.app_env == "production"
+    ):
         raise HTTPException(status_code=404, detail="Development authentication is disabled.")
     payload = {
         "sub": principal.user_id,
@@ -175,11 +179,32 @@ def require_principal(
             return authenticator.verify(credentials.credentials)
         except AuthenticationError as error:
             raise HTTPException(status_code=401, detail=str(error)) from error
-    if settings.app_env.lower() != "development" or not settings.dev_auth_enabled:
+    local_accounts = settings.identity_provider == "local"
+    if not local_accounts and (
+        settings.app_env.lower() != "development" or not settings.dev_auth_enabled
+    ):
         raise HTTPException(
             status_code=503,
             detail="A production identity provider is required; development auth is disabled.",
         )
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Authentication is required.")
-    return verify_token(credentials.credentials, settings)
+    principal = verify_token(credentials.credentials, settings)
+    return refresh_principal_from_db(request, principal)
+
+
+def refresh_principal_from_db(request: Request, principal: Principal) -> Principal:
+    """Roles live in the database so an admin change applies to the very next request."""
+    from app.core.roles import workspace_for_role
+    from app.persistence.models import User
+
+    database = getattr(request.app.state, "database", None)
+    if database is None:
+        return principal
+    with database.session_factory() as session:
+        user = session.get(User, principal.user_id)
+    if user is None:
+        return principal
+    if not user.is_active:
+        raise HTTPException(status_code=401, detail="Account is disabled.")
+    return Principal(user.id, user.organization_id, user.role, workspace_for_role(user.role))

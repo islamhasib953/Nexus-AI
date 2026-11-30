@@ -90,7 +90,10 @@ class Settings(BaseSettings):
                 raise ValueError("Development authentication must be disabled in production.")
             if self.identity_provider == "development":
                 raise ValueError("A production identity provider must be configured.")
-            if (
+            if self.identity_provider == "local":
+                if self.dev_auth_secret == "development-only-not-for-production":
+                    raise ValueError("Set a strong DEV_AUTH_SECRET (token signing key).")
+            elif (
                 not self.identity_issuer_url
                 or not self.identity_audience
                 or not self.identity_jwks_url

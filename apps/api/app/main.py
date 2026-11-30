@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.orchestrator import Orchestrator
+from app.api.routes.accounts import router as accounts_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
@@ -113,6 +114,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(health_router)
     application.include_router(contract_router)
     application.include_router(workspace_router)
+    application.include_router(accounts_router)
     application.include_router(knowledge_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
