@@ -460,3 +460,22 @@ def test_injection_phrase_variants_detected(text):
 def test_basic_auth_header_redacted():
     out = redact("Authorization: Basic dXNlcjpwYXNzd29yZA==")
     assert "dXNlcjpwYXNzd29yZA" not in out
+
+
+@pytest.mark.parametrize("who,allowed", [
+    ("sales", True), ("admin", True), ("ana", False), ("omar", False),
+    ("finance", False), ("support", False), ("logistics", False),
+])
+def test_sales_summary_is_sales_and_admin_only(env, who, allowed):
+    from app.retail.tools import ToolDenied
+
+    with env.client.app.state.database.session_factory() as db:
+        p = principal(env, who)
+        if allowed:
+            out = run_tool(db, p, "sales_summary", {})
+            text = str(out).lower()
+            assert "top_products_by_units" in text and "email" not in text
+            assert "revenue" not in text and "outstanding" not in text and "price" not in text
+        else:
+            with pytest.raises(ToolDenied):
+                run_tool(db, p, "sales_summary", {})
