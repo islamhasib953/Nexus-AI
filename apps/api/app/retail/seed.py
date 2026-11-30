@@ -10,15 +10,27 @@ from sqlalchemy.orm import Session
 
 from app.core.passwords import hash_password
 from app.persistence.models import (
-    Customer, Document, Invoice, Order, OrderIssue, OrderItem, Product, Shipment, User,
+    Customer,
+    Document,
+    Invoice,
+    Order,
+    OrderIssue,
+    OrderItem,
+    Product,
+    Shipment,
+    User,
 )
 from app.rag.service import DocumentService, workspace_for_scope
 
 ORG = "nexus-retail"
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "seed_data" / "knowledge"
 KNOWLEDGE_SCOPES = {
-    "customer_kb": "customer_kb", "company_kb": "company_kb", "dept_sales": "dept:sales",
-    "dept_finance": "dept:finance", "dept_support": "dept:support", "dept_logistics": "dept:logistics",
+    "customer_kb": "customer_kb",
+    "company_kb": "company_kb",
+    "dept_sales": "dept:sales",
+    "dept_finance": "dept:finance",
+    "dept_support": "dept:support",
+    "dept_logistics": "dept:logistics",
 }
 STAFF_ACCOUNTS = [
     ("admin@nexusretail.test", "Nadia Admin", "admin"),
@@ -27,7 +39,10 @@ STAFF_ACCOUNTS = [
     ("support@nexusretail.test", "Salma Support", "support"),
     ("logistics@nexusretail.test", "Laila Logistics", "logistics"),
 ]
-CUSTOMER_ACCOUNTS = [("ana.customer@example.test", "Ana Mostafa"), ("omar.customer@example.test", "Omar Khaled")]
+CUSTOMER_ACCOUNTS = [
+    ("ana.customer@example.test", "Ana Mostafa"),
+    ("omar.customer@example.test", "Omar Khaled"),
+]
 PRODUCTS = [
     ("NX-LT-001", "AeroBook 14 Laptop", "Laptops", 899.0, 690.0, 34),
     ("NX-LT-002", "AeroBook Pro 16 Laptop", "Laptops", 1499.0, 1190.0, 12),
@@ -50,8 +65,20 @@ PRODUCTS = [
     ("NX-AC-004", "27 inch Monitor QHD", "Accessories", 289.0, 198.0, 22),
     ("NX-AC-005", "Laptop Backpack 15.6", "Accessories", 45.0, 21.0, 90),
 ]
-NAMES = ["Ahmed Hassan", "Mona Adel", "Youssef Ibrahim", "Heba Samy", "Karim Nabil", "Dina Fathy",
-         "Tarek Mahmoud", "Rania Salah", "Mostafa Gamal", "Nour Elsayed", "Hany Zaki", "Yasmin Radwan"]
+NAMES = [
+    "Ahmed Hassan",
+    "Mona Adel",
+    "Youssef Ibrahim",
+    "Heba Samy",
+    "Karim Nabil",
+    "Dina Fathy",
+    "Tarek Mahmoud",
+    "Rania Salah",
+    "Mostafa Gamal",
+    "Nour Elsayed",
+    "Hany Zaki",
+    "Yasmin Radwan",
+]
 CITIES = ["Cairo", "Alexandria", "Giza", "Mansoura", "Tanta", "Luxor"]
 CARRIERS = ["SwiftShip", "CityRun"]
 
@@ -59,8 +86,13 @@ CARRIERS = ["SwiftShip", "CityRun"]
 def _user(db: Session, email: str, name: str, role: str, password: str) -> User:
     user = db.scalar(select(User).where(User.email == email))
     if user is None:
-        user = User(organization_id=ORG, email=email, full_name=name, role=role,
-                    password_hash=hash_password(password))
+        user = User(
+            organization_id=ORG,
+            email=email,
+            full_name=name,
+            role=role,
+            password_hash=hash_password(password),
+        )
         db.add(user)
         db.flush()
     return user
@@ -77,8 +109,14 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
         user = _user(db, email, name, "customer", password)
         customer = db.scalar(select(Customer).where(Customer.email == email))
         if customer is None:
-            customer = Customer(email=email, full_name=name, user_id=user.id, city="Cairo",
-                                phone="+20 100 000 0001", segment="premium")
+            customer = Customer(
+                email=email,
+                full_name=name,
+                user_id=user.id,
+                city="Cairo",
+                phone="+20 100 000 0001",
+                segment="premium",
+            )
             db.add(customer)
             db.flush()
         customers.append(customer)
@@ -86,9 +124,13 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
         email = name.lower().replace(" ", ".") + "@example.test"
         customer = db.scalar(select(Customer).where(Customer.email == email))
         if customer is None:
-            customer = Customer(email=email, full_name=name, city=CITIES[index % len(CITIES)],
-                                phone=f"+20 111 000 {1000 + index}",
-                                segment=["standard", "premium", "business"][index % 3])
+            customer = Customer(
+                email=email,
+                full_name=name,
+                city=CITIES[index % len(CITIES)],
+                phone=f"+20 111 000 {1000 + index}",
+                segment=["standard", "premium", "business"][index % 3],
+            )
             db.add(customer)
             db.flush()
         customers.append(customer)
@@ -96,60 +138,125 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
     for sku, name, category, price, cost, stock in PRODUCTS:
         product = db.scalar(select(Product).where(Product.sku == sku))
         if product is None:
-            product = Product(sku=sku, name=name, category=category, price=price, cost=cost, stock=stock,
-                              description=f"{name} from Nexus Retail.")
+            product = Product(
+                sku=sku,
+                name=name,
+                category=category,
+                price=price,
+                cost=cost,
+                stock=stock,
+                description=f"{name} from Nexus Retail.",
+            )
             db.add(product)
             db.flush()
         products.append(product)
     if db.scalar(select(Order.id).limit(1)) is None:
-        statuses = ["processing", "shipped", "delivered", "delivered", "delivered", "cancelled", "shipped"]
+        statuses = [
+            "processing",
+            "shipped",
+            "delivered",
+            "delivered",
+            "delivered",
+            "cancelled",
+            "shipped",
+        ]
         number = 10040
         for customer in customers:
             for _ in range(2 if customer.user_id is None else 3):
                 number += 1
                 status = rng.choice(statuses)
                 placed = now - timedelta(days=rng.randint(1, 60))
-                order = Order(order_number=f"NX-{number}", customer_id=customer.id, status=status,
-                              placed_at=placed, currency="USD")
+                order = Order(
+                    order_number=f"NX-{number}",
+                    customer_id=customer.id,
+                    status=status,
+                    placed_at=placed,
+                    currency="USD",
+                )
                 db.add(order)
                 db.flush()
                 total = 0.0
                 for product in rng.sample(products, rng.randint(1, 3)):
                     qty = rng.randint(1, 2)
-                    db.add(OrderItem(order_id=order.id, product_id=product.id, quantity=qty, unit_price=product.price))
+                    db.add(
+                        OrderItem(
+                            order_id=order.id,
+                            product_id=product.id,
+                            quantity=qty,
+                            unit_price=product.price,
+                        )
+                    )
                     total += qty * product.price
                 order.total = round(total, 2)
                 if status in {"shipped", "delivered"}:
                     delivered = status == "delivered"
-                    db.add(Shipment(
-                        order_id=order.id, carrier=rng.choice(CARRIERS),
-                        tracking_number=f"TRK{rng.randint(10**8, 10**9 - 1)}",
-                        status="delivered" if delivered else "in_transit",
-                        last_event="Delivered to recipient" if delivered else "Departed regional hub",
-                        eta=placed + timedelta(days=4 if delivered else 6) if delivered else now + timedelta(days=rng.randint(1, 3))))
+                    db.add(
+                        Shipment(
+                            order_id=order.id,
+                            carrier=rng.choice(CARRIERS),
+                            tracking_number=f"TRK{rng.randint(10**8, 10**9 - 1)}",
+                            status="delivered" if delivered else "in_transit",
+                            last_event="Delivered to recipient"
+                            if delivered
+                            else "Departed regional hub",
+                            eta=placed + timedelta(days=4 if delivered else 6)
+                            if delivered
+                            else now + timedelta(days=rng.randint(1, 3)),
+                        )
+                    )
                 if status != "cancelled":
-                    paid_in_full = rng.random() < 0.65 or status == "delivered" and rng.random() < 0.5
-                    db.add(Invoice(invoice_number=f"INV-{number}", order_id=order.id, customer_id=customer.id,
-                                   amount=order.total, paid=order.total if paid_in_full else round(order.total * rng.choice([0, 0.3]), 2),
-                                   status="paid" if paid_in_full else "open", due_at=placed + timedelta(days=30)))
+                    paid_in_full = (
+                        rng.random() < 0.65 or status == "delivered" and rng.random() < 0.5
+                    )
+                    db.add(
+                        Invoice(
+                            invoice_number=f"INV-{number}",
+                            order_id=order.id,
+                            customer_id=customer.id,
+                            amount=order.total,
+                            paid=order.total
+                            if paid_in_full
+                            else round(order.total * rng.choice([0, 0.3]), 2),
+                            status="paid" if paid_in_full else "open",
+                            due_at=placed + timedelta(days=30),
+                        )
+                    )
         db.flush()
         late = db.scalar(select(Order).where(Order.status == "shipped"))
         if late is not None:
-            db.add(OrderIssue(order_id=late.id, customer_id=late.customer_id, category="late",
-                              description="Parcel has not moved for three days."))
+            db.add(
+                OrderIssue(
+                    order_id=late.id,
+                    customer_id=late.customer_id,
+                    category="late",
+                    description="Parcel has not moved for three days.",
+                )
+            )
     counts = {"users": len(STAFF_ACCOUNTS) + len(CUSTOMER_ACCOUNTS), "documents": 0}
     if documents is not None:
         admin = db.scalar(select(User).where(User.email == STAFF_ACCOUNTS[0][0]))
         for folder, scope in KNOWLEDGE_SCOPES.items():
             for path in sorted((KNOWLEDGE_DIR / folder).glob("*.md")):
                 title = path.stem.replace("-", " ").title()
-                exists = db.scalar(select(Document.id).where(
-                    Document.scope == scope, Document.title == title, Document.deleted_at.is_(None)))
+                exists = db.scalar(
+                    select(Document.id).where(
+                        Document.scope == scope,
+                        Document.title == title,
+                        Document.deleted_at.is_(None),
+                    )
+                )
                 if exists:
                     continue
-                documents.ingest(db, organization_id=ORG, owner_id=admin.id,
-                                 workspace=workspace_for_scope(scope), scope=scope, title=title,
-                                 content=path.read_text(encoding="utf-8"), source_type="seed")
+                documents.ingest(
+                    db,
+                    organization_id=ORG,
+                    owner_id=admin.id,
+                    workspace=workspace_for_scope(scope),
+                    scope=scope,
+                    title=title,
+                    content=path.read_text(encoding="utf-8"),
+                    source_type="seed",
+                )
                 counts["documents"] += 1
     db.commit()
     return counts

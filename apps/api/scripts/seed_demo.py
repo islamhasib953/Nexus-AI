@@ -1,4 +1,5 @@
 """Create the schema and load demo data: `uv run python scripts/seed_demo.py`."""
+
 from app.core.config import get_settings
 from app.main import create_app
 from app.retail.seed import seed_demo

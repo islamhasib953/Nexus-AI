@@ -53,9 +53,7 @@ def test_429_carries_retry_after_and_gpt_oss_uses_low_reasoning(monkeypatch) -> 
 
     def fake_post(url, headers, json, timeout):
         sent.update(json)
-        resp = httpx.Response(
-            429, headers={"retry-after": "7"}, request=httpx.Request("POST", url)
-        )
+        resp = httpx.Response(429, headers={"retry-after": "7"}, request=httpx.Request("POST", url))
         return resp
 
     monkeypatch.setattr(httpx, "post", fake_post)

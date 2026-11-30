@@ -10,8 +10,8 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.orchestrator import Orchestrator
 from app.agents.pipeline import ChatPipeline
-from app.api.routes.accounts import router as accounts_router
 from app.api.routes.a2a import router as a2a_router
+from app.api.routes.accounts import router as accounts_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
@@ -106,7 +106,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.state.orchestrator = Orchestrator(
         settings, application.state.smart_router, application.state.documents
     )
-    application.state.pipeline = ChatPipeline(application.state.model_router, application.state.documents)
+    application.state.pipeline = ChatPipeline(
+        application.state.model_router, application.state.documents
+    )
     application.state.tools = ToolExecutionService(build_tool_registry())
     application.add_middleware(CorrelationIdMiddleware)
     application.add_middleware(

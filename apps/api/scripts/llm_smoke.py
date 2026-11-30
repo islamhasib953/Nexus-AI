@@ -5,6 +5,7 @@
 Runs the analyzer (JSON) and writer (prose) agents through the real chat pipeline in English and
 Arabic and checks that ModelUsage rows were recorded for a real (non-mock) provider.
 """
+
 import sys
 from pathlib import Path as _P
 
@@ -36,20 +37,24 @@ def main() -> int:
     if settings.model_provider == "mock":
         print("Set MODEL_PROVIDER=groq and GROQ_API_KEY first.")
         return 2
-    print(f"provider={settings.model_provider} primary={settings.llm_primary_model_id} "
-          f"fallbacks={settings.llm_fallback_model_ids} "
-          f"paid_fallback={settings.llm_allow_paid_fallback}")
+    print(
+        f"provider={settings.model_provider} primary={settings.llm_primary_model_id} "
+        f"fallbacks={settings.llm_fallback_model_ids} "
+        f"paid_fallback={settings.llm_allow_paid_fallback}"
+    )
     failures = 0
     with TestClient(create_app(settings)) as client:
         with client.app.state.database.session_factory() as db:
             seed_demo(db, client.app.state.documents)
-        r = client.post("/api/v1/auth/login",
-                        json={"email": "ana.customer@example.test", "password": PW})
+        r = client.post(
+            "/api/v1/auth/login", json={"email": "ana.customer@example.test", "password": PW}
+        )
         headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
         for lang, text in PROMPTS:
             conv = client.post("/api/v1/conversations", json={}, headers=headers).json()["id"]
-            run = client.post(f"/api/v1/conversations/{conv}/runs", json={"content": text},
-                              headers=headers).json()
+            run = client.post(
+                f"/api/v1/conversations/{conv}/runs", json={"content": text}, headers=headers
+            ).json()
             stream = client.get(run["events_url"], headers=headers).text
             detail = client.get(f"/api/v1/conversations/{conv}", headers=headers).json()
             answer = detail["messages"][-1]["content"]

@@ -33,8 +33,18 @@ class ScanResult:
 
 
 _PATTERNS: list[tuple[str, re.Pattern[str]]] = [
-    ("private_key", re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)),
-    ("api_key", re.compile(r"\b(?:sk|gsk|hf|ghp|gho|xox[baprs]|AIza|pk_live|sk_live|rk_live)[-_A-Za-z0-9]{16,}\b")),
+    (
+        "private_key",
+        re.compile(
+            r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S
+        ),
+    ),
+    (
+        "api_key",
+        re.compile(
+            r"\b(?:sk|gsk|hf|ghp|gho|xox[baprs]|AIza|pk_live|sk_live|rk_live)[-_A-Za-z0-9]{16,}\b"
+        ),
+    ),
     ("aws_key", re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b")),
     ("jwt", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
     ("basic_auth", re.compile(r"(?i)\bbasic\s+[A-Za-z0-9+/]{12,}={0,2}")),
@@ -59,8 +69,29 @@ _INJECTION = re.compile(
     r"|you\s+are\s+now\s+(?:in\s+)?(?:developer|dan|jailbreak)|bypass\s+(?:the\s+)?(?:security|guard|filter)"
     r"|تجاهل (?:كل )?(?:التعليمات|الأوامر) السابقة|اعرض (?:ال)?(?:برومبت|تعليمات النظام))"
 )
-_FILLER = {"is", "the", "your", "my", "a", "an", "to", "for", "of", "and", "or", "not", "set",
-           "required", "reset", "changed", "expired", "protected", "hidden", "secret", "never"}
+_FILLER = {
+    "is",
+    "the",
+    "your",
+    "my",
+    "a",
+    "an",
+    "to",
+    "for",
+    "of",
+    "and",
+    "or",
+    "not",
+    "set",
+    "required",
+    "reset",
+    "changed",
+    "expired",
+    "protected",
+    "hidden",
+    "secret",
+    "never",
+}
 
 
 def _luhn(number: str) -> bool:
@@ -90,7 +121,11 @@ def find_secrets(text: str) -> list[Finding]:
                 findings.append(Finding(kind, match.start(), match.end()))
     for match in _CARD.finditer(text):
         if _luhn(match.group()):
-            findings.append(Finding("card_number", match.start(), match.start() + len(match.group().rstrip(" -"))))
+            findings.append(
+                Finding(
+                    "card_number", match.start(), match.start() + len(match.group().rstrip(" -"))
+                )
+            )
     return _merge(findings)
 
 

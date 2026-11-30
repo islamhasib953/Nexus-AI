@@ -66,7 +66,9 @@ def test_login_lockout_and_generic_errors(tmp_path: Path) -> None:
         for _ in range(5):
             bad = client.post("/api/v1/auth/login", json={"email": "l@y.co", "password": "nope"})
             assert bad.status_code == 401
-        locked = client.post("/api/v1/auth/login", json={"email": "l@y.co", "password": "Str0ngPass1"})
+        locked = client.post(
+            "/api/v1/auth/login", json={"email": "l@y.co", "password": "Str0ngPass1"}
+        )
         assert locked.status_code == 429
 
 

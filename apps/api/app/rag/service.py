@@ -232,5 +232,3 @@ class DocumentService:
             supported=bool(evidence),
             reason=None if evidence else "insufficient_authorized_evidence",
         )
-
-
