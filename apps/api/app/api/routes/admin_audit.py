@@ -7,7 +7,7 @@ router is ever registered directly in main.py instead, add prefix="/api/v1" ther
 import json
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.api.routes.accounts import require_admin
@@ -22,22 +22,32 @@ router = APIRouter(prefix="/admin/audit", tags=["admin-audit"])
 def audit_log(
     action: str | None = Query(default=None, max_length=120),
     outcome: str | None = Query(default=None, max_length=30),
+    actor: str | None = Query(default=None, max_length=80),
+    q: str | None = Query(default=None, max_length=80),
     limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0, le=100000),
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    stmt = (
-        select(AuditLog)
-        .where(AuditLog.organization_id == admin.organization_id)
-        .order_by(AuditLog.created_at.desc())
-        .limit(limit)
-    )
+    base = select(AuditLog).where(AuditLog.organization_id == admin.organization_id)
     if action:
-        stmt = stmt.where(AuditLog.action.like(f"{action}%"))
+        base = base.where(AuditLog.action.like(f"{action}%"))
     if outcome:
-        stmt = stmt.where(AuditLog.outcome == outcome)
-    rows = db.scalars(stmt).all()
+        base = base.where(AuditLog.outcome == outcome)
+    if actor:
+        base = base.where(AuditLog.actor_id == actor)
+    if q:
+        term = f"%{q}%"
+        base = base.where(
+            AuditLog.action.like(term)
+            | AuditLog.resource_id.like(term)
+            | AuditLog.details_json.like(term)
+        )
+    total = db.scalar(select(func.count()).select_from(base.subquery()))
+    rows = db.scalars(base.order_by(AuditLog.created_at.desc()).limit(limit).offset(offset)).all()
     return {
+        "total": int(total or 0),
+        "offset": offset,
         "items": [
             {
                 "id": row.id,
@@ -50,5 +60,5 @@ def audit_log(
                 "details": json.loads(row.details_json or "{}"),
             }
             for row in rows
-        ]
+        ],
     }

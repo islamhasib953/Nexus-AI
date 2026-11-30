@@ -1,11 +1,12 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
 import ApprovalNotice from "./ApprovalNotice";
+import AgentSettings from "./AgentSettings";
 import PolicyEditor from "./PolicyEditor";
 import { useI18n } from "../lib/i18n";
 import { adminAddKnowledge, adminDeleteKnowledge, adminListKnowledge, adminListUsers, adminSetRole, adminUploadKnowledge, AdminUser, ApprovalRequired, AUDIENCES, errorText, getOperationsOverview, isApprovalRequired, KnowledgeDoc, OperationsOverview, ROLES } from "../api/client";
 
-type Tab = "users" | "knowledge" | "audit" | "usage" | "health" | "policy";
+type Tab = "users" | "knowledge" | "audit" | "usage" | "health" | "policy" | "agents";
 
 type AuditEntry = { id: string; created_at: string; actor_id: string; action: string; resource_type: string; resource_id: string | null; outcome: string; details: Record<string, unknown> };
 type KnowledgeDetail = KnowledgeDoc & { content: string };
@@ -21,6 +22,8 @@ type UsageReport = {
   by_model: { model: string; calls: number }[];
   runs: { total: number; failed: number };
   agent_calls: number;
+  by_agent?: { agent: string; calls: number; tokens: number; avg_ms: number; not_completed: number }[];
+  daily?: { day: string; calls: number; tokens: number }[];
 };
 
 /* Endpoints without a client.ts helper yet (admin status, audit, usage, knowledge edit).
@@ -42,8 +45,13 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
 
 const setUserActive = (userId: string, isActive: boolean) =>
   adminFetch<(AdminUser & { changed: boolean }) | ApprovalRequired>(`/api/v1/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ is_active: isActive }) });
-const getAuditLog = (action: string) =>
-  adminFetch<{ items: AuditEntry[] }>(`/api/v1/admin/audit${action ? `?action=${encodeURIComponent(action)}` : ""}`);
+const getAuditLog = (action: string, q = "", outcome = "", limit = 50) => {
+  const p = new URLSearchParams({ limit: String(limit) });
+  if (action) p.set("action", action);
+  if (q) p.set("q", q);
+  if (outcome) p.set("outcome", outcome);
+  return adminFetch<{ items: AuditEntry[]; total?: number }>(`/api/v1/admin/audit?${p.toString()}`);
+};
 const getUsage = (days: number) => adminFetch<UsageReport>(`/api/v1/admin/usage?days=${days}`);
 const getKnowledgeDoc = (id: string) => adminFetch<KnowledgeDetail>(`/api/v1/admin/knowledge/${id}`);
 const editKnowledgeDoc = (id: string, patch: { title?: string; content?: string }) =>
@@ -63,6 +71,7 @@ export default function Admin({ selfId }: { selfId: string }) {
     { id: "usage", label: "Usage & cost" },
     { id: "health", label: "Service health" },
     { id: "policy", label: tr("pol.tab") },
+    { id: "agents", label: tr("ag.tab") },
   ];
   return (
     <section className="admin">
@@ -78,6 +87,7 @@ export default function Admin({ selfId }: { selfId: string }) {
       {tab === "usage" && <Usage />}
       {tab === "health" && <Health />}
       {tab === "policy" && <PolicyEditor />}
+      {tab === "agents" && <AgentSettings />}
     </section>
   );
 }
@@ -87,6 +97,12 @@ function Users({ selfId }: { selfId: string }) {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
   const [pending, setPending] = useState<ApprovalRequired | null>(null);
+  const { t } = useI18n();
+  const [q, setQ] = useState("");
+  const [roleFilter, setRoleFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+  const needle = q.trim().toLowerCase();
+  const shown = users.filter((u) => (!needle || u.email.toLowerCase().includes(needle) || (u.full_name ?? "").toLowerCase().includes(needle)) && (!roleFilter || u.role === roleFilter) && (!statusFilter || (statusFilter === "active") === u.is_active));
   const load = useCallback(() => adminListUsers().then((r) => setUsers(r.items)).catch((e) => setMessage(String(e.message))).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
   const change = async (user: AdminUser, role: string) => {
@@ -111,10 +127,17 @@ function Users({ selfId }: { selfId: string }) {
       {message && <p className="notice" role="status">{message}</p>}
       {pending && <ApprovalNotice info={pending} />}
       {loading && <p className="muted" role="status">Loading users…</p>}
+      <div className="filters">
+        <input type="search" dir="auto" aria-label={t("us.search")} placeholder={t("us.search")} value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label={t("us.allRoles")} value={roleFilter} onChange={(e) => setRoleFilter(e.target.value)}><option value="">{t("us.allRoles")}</option>{ROLES.map((r) => <option key={r} value={r}>{r}</option>)}</select>
+        <select aria-label={t("us.allStatus")} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">{t("us.allStatus")}</option><option value="active">{t("us.active")}</option><option value="inactive">{t("us.inactive")}</option></select>
+        <span className="muted small">{t("us.total", { n: shown.length })}{users.some((u) => !u.is_active) ? ` · ${t("us.inactiveN", { n: users.filter((u) => !u.is_active).length })}` : ""}</span>
+      </div>
+      {!loading && shown.length === 0 && <p className="muted" role="status">{t("us.noMatch")}</p>}
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th /></tr></thead>
         <tbody>
-          {users.map((u) => (
+          {shown.map((u) => (
             <tr key={u.user_id}>
               <td>{u.full_name || "-"}</td><td>{u.email}</td>
               <td>
@@ -229,15 +252,22 @@ function AuditLog() {
   const [action, setAction] = useState("");
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
-  const load = useCallback((filter: string) => {
-    return getAuditLog(filter).then((r) => setEntries(r.items)).catch((e) => setMessage(err(e, "Failed."))).finally(() => setLoading(false));
+  const { t } = useI18n();
+  const [q, setQ] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [limit, setLimit] = useState(50);
+  const [total, setTotal] = useState(0);
+  const load = useCallback((filter: string, search = "", out = "", lim = 50) => {
+    return getAuditLog(filter, search, out, lim).then((r) => { setEntries(r.items); setTotal(r.total ?? r.items.length); }).catch((e) => setMessage(err(e, "Failed."))).finally(() => setLoading(false));
   }, []);
   useEffect(() => { void load(""); }, [load]);
   return (
     <div className="panel">
       {message && <p className="notice" role="status">{message}</p>}
-      <form className="row" onSubmit={(e) => { e.preventDefault(); setLoading(true); void load(action.trim()); }}>
+      <form className="row filters" onSubmit={(e) => { e.preventDefault(); setLoading(true); setLimit(50); void load(action.trim(), q.trim(), outcome, 50); }}>
         <label>Action filter<input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. user. or finance." /></label>
+        <label>{t("au.search")}<input dir="auto" value={q} onChange={(e) => setQ(e.target.value)} /></label>
+        <label>{t("au.outcome")}<select value={outcome} onChange={(e) => setOutcome(e.target.value)}><option value="">{t("au.any")}</option>{["success", "pending", "denied", "failure"].map((o) => <option key={o} value={o}>{o}</option>)}</select></label>
         <button className="btn btn--ghost">Apply</button>
       </form>
       {loading && <p className="muted" role="status">Loading audit log…</p>}
@@ -256,12 +286,15 @@ function AuditLog() {
           ))}
         </tbody>
       </table></div>
+      {entries.length > 0 && <p className="muted small">{t("au.shown", { a: entries.length, b: total })}</p>}
+      {entries.length < total && <button type="button" className="btn btn--ghost" onClick={() => { const next = limit + 50; setLimit(next); setLoading(true); void load(action.trim(), q.trim(), outcome, Math.min(next, 200)); }}>{t("au.more")}</button>}
       <p className="hint">Every sensitive action is recorded here: role and status changes, knowledge edits, tool executions, refund and credit-note decisions.</p>
     </div>
   );
 }
 
 function Usage() {
+  const { t: tu } = useI18n();
   const [days, setDays] = useState(7);
   const [state, setState] = useState<{ days: number; report: UsageReport | null }>({ days: 7, report: null });
   const [message, setMessage] = useState("");
@@ -297,6 +330,21 @@ function Usage() {
       <div className="providers">
         {report.by_model.map((m) => <span key={m.model} className="chip">{m.model}: {m.calls}</span>)}
       </div>
+      <h3>{tu("ug.agents")}</h3>
+      {(report.by_agent ?? []).length === 0 ? <p className="muted small">{tu("ug.none")}</p> : (
+        <div className="table-wrap"><table className="table">
+          <thead><tr><th>{tu("ug.agent")}</th><th className="num">{tu("ug.calls")}</th><th className="num">{tu("ug.tokens")}</th><th className="num">{tu("ug.avg")}</th><th className="num">{tu("ug.failed")}</th></tr></thead>
+          <tbody>{(report.by_agent ?? []).map((a) => <tr key={a.agent}><td>{a.agent}</td><td className="num">{a.calls}</td><td className="num">{a.tokens}</td><td className="num">{a.avg_ms}</td><td className="num">{a.not_completed}</td></tr>)}</tbody>
+        </table></div>
+      )}
+      {(report.daily ?? []).length > 0 && (
+        <>
+          <h3>{tu("ug.daily")}</h3>
+          <div className="bars" role="img" aria-label={tu("ug.daily")}>
+            {(report.daily ?? []).map((d) => <div key={d.day} className="bars__col" title={`${d.day}: ${d.calls}`}><i style={{ height: `${Math.max(6, (d.calls / Math.max(...(report.daily ?? []).map((x) => x.calls))) * 100)}%` }} /><small dir="ltr">{d.day.slice(5)}</small></div>)}
+          </div>
+        </>
+      )}
       <p className="hint">{report.note}</p>
     </div>
   );

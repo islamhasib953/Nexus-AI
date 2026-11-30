@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Account, Conversation } from "../api/client";
 import { useI18n } from "../lib/i18n";
 import { roleProfile } from "../lib/roles";
+import NotificationsBell from "./NotificationsBell";
 
 export type Page = "chat" | "admin" | "approvals";
 
@@ -20,7 +21,7 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
   const commit = (id: string) => { const value = title.trim(); if (value) void onRename(id, value); setEditing(""); };
   return (
     <aside className="side" id="sidebar" aria-label="Sidebar">
-      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div></div>
+      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div><NotificationsBell onOpenApprovals={account.workspace === "internal" ? () => onPage("approvals") : undefined} /></div>
       <button className="btn btn--primary btn--block" onClick={() => { onPage("chat"); void onNew(); }}>{t("nav.newChat")}</button>
       {(account.role === "admin" || account.workspace === "internal") && (
         <nav className="side__nav" aria-label="Sections">

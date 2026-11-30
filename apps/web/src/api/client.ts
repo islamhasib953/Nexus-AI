@@ -163,3 +163,16 @@ export async function streamRun(run: Run, onEvent: (type: string, data: Record<s
     }
   }
 }
+
+// Admin features: agent/model settings and approval notifications.
+export type AgentSetting = { agent_role: string; label: string; model_id: string; enabled: boolean; temperature: number | null; max_tokens: number | null };
+export type ModelOption = { id: string; provider: string; test_only: boolean };
+export type AgentSettingsDoc = { agents: AgentSetting[]; models: ModelOption[]; notifications: { email_enabled: boolean; stub: boolean } };
+export type AgentSettingsBody = { agents: { agent_role: string; model_id: string; enabled: boolean; temperature: number | null; max_tokens: number | null }[]; notifications: { email_enabled: boolean } };
+export const getAgentSettings = () => request<AgentSettingsDoc>("/api/v1/admin/agent-settings");
+export const putAgentSettings = (body: AgentSettingsBody) => request<AgentSettingsDoc | ApprovalRequired>("/api/v1/admin/agent-settings", json("PUT", body));
+
+export type AppNotification = { key: string; kind: "approval_needed" | "approval_waiting" | "approval_update"; approval_id: string; status: string; action: string; summary: string; amount: number | null; currency: string | null; expires_at: string; read: boolean };
+export type NotificationsDoc = { unread: number; action_needed: number; items: AppNotification[] };
+export const getNotifications = () => request<NotificationsDoc>("/api/v1/notifications");
+export const markNotificationsRead = (body: { keys?: string[]; all?: boolean }) => request<{ marked: number }>("/api/v1/notifications/read", json("POST", body));

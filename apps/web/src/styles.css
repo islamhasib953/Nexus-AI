@@ -215,3 +215,15 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:3px;font-family:
 .policy__off input,.policy__off select{opacity:.6}
 .policy__table input[type=checkbox]{min-width:0;width:18px;height:18px}
 .policy__table td:first-child input{min-width:210px}.policy__table select{min-width:190px}.policy__table td:nth-child(2) input{min-width:130px}
+
+.side__brand{position:relative}.bell{margin-inline-start:auto}.bell__btn{position:relative;border:1px solid var(--rule);border-radius:6px;background:#fff;padding:5px 7px;cursor:pointer;color:var(--ink);line-height:0}
+.bell__badge{position:absolute;inset-block-start:-6px;inset-inline-end:-6px;min-width:17px;height:17px;border-radius:9px;background:var(--amber);color:var(--ink);font-size:11px;font-weight:700;line-height:17px;text-align:center;padding:0 4px}
+.bell__pop{position:absolute;inset-inline:0;inset-block-start:calc(100% + 6px);z-index:20;background:#fff;border:1px solid var(--border);border-radius:4px 14px 4px 14px;box-shadow:0 18px 40px -24px rgba(31,41,51,.45);padding:10px}
+.bell__head{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}
+.bell__list{list-style:none;margin:0;padding:0;max-height:320px;overflow:auto}
+.bell__item button{display:flex;flex-direction:column;gap:1px;width:100%;text-align:start;background:none;border:0;border-top:1px solid var(--border);padding:8px 4px;cursor:pointer}
+.bell__item button small{color:var(--muted)}.bell__item--new button{background:var(--amber-soft);border-inline-start:3px solid var(--amber)}
+.filters{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-bottom:12px}.filters input,.filters select{width:auto;min-width:150px}.filters label{margin:0}
+.agents__role{display:block;color:var(--muted)}.agents__check,.agents__toggle input{width:auto}.agents td input:not([type=checkbox]){max-width:110px}
+.bars{display:flex;gap:6px;align-items:flex-end;height:120px;margin:8px 0 14px}.bars__col{flex:1;max-width:44px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center}
+.bars__col i{display:block;width:100%;background:var(--primary);border-radius:3px 3px 0 0}.bars__col small{color:var(--muted);font-size:10px}

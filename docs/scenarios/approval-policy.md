@@ -109,6 +109,7 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | `knowledge_edit` | high | Edit a shared knowledge document | staff_approval (approvers: admin) | - | PATCH /api/v1/admin/knowledge/{document_id} |
 | `knowledge_reindex` | medium | Reindex a shared knowledge document | confirm | - | POST /api/v1/admin/knowledge/{document_id}/reindex |
 | `knowledge_delete` | critical | Delete a shared knowledge document | confirm_staff (approvers: admin) | - | DELETE /api/v1/admin/knowledge/{document_id} |
+| `admin_settings_edit` | medium | Change which model each agent uses, or the approval email notice | confirm | - | PUT /api/v1/admin/agent-settings |
 | `policy_edit` | critical | Edit this policy | confirm_staff (approvers: admin) [self-approval allowed] | - | PUT /api/v1/admin/policy |
 
 ## Write routes that are not gated, and why
@@ -119,6 +120,7 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | POST `/api/v1/admin/knowledge/upload` | adds a new shared document from a file; audited |
 | POST `/api/v1/auth/register` | creates a customer account; role is never client-supplied |
 | POST `/api/v1/auth/login` | authentication |
+| POST `/api/v1/notifications/read` | marks the caller's own notifications as read |
 | POST `/api/v1/auth/dev/session` | development sign-in, refused in production |
 | POST `/api/v1/conversations` | own conversation CRUD |
 | PATCH `/api/v1/conversations/{conversation_id}` | own conversation CRUD |
@@ -139,6 +141,6 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 ## Known limits
 
 - Only the default policy text above is in English; approval messages are English for Arabic users.
-- The approvals queue is polled by `GET /api/v1/approvals`; there is no push notification.
+- Notifications: `GET /api/v1/notifications` derives the in-app list from approvals the user can see or requested; the web bell polls it every 30 seconds. There is no push. The optional email notice is a stub: it writes `notification.email_stub` to the audit log and sends nothing.
 - An approved REST action runs with the stored path and body parameters; file uploads are not
   replayable, so admin knowledge upload and add are allowlisted (additive, audited).
