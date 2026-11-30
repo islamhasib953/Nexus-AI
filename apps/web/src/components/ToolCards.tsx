@@ -20,9 +20,16 @@ const STATUS_TONE: Record<string, string> = {
   shipped: "amber", in_transit: "amber", processing: "amber", open: "amber", pending: "amber", packed: "amber", partial: "amber",
   cancelled: "bad", canceled: "bad", overdue: "bad", failed: "bad", delayed: "bad",
 };
+const STATUS_AR: Record<string, string> = {
+  delivered: "تم التسليم", paid: "مدفوعة", resolved: "تم الحل", closed: "مغلقة", in_stock: "متوفر", shipped: "تم الشحن", in_transit: "قيد النقل",
+  processing: "قيد المعالجة", open: "مفتوحة", pending: "قيد الانتظار", packed: "قيد التجهيز", partial: "جزئية", cancelled: "ملغى", canceled: "ملغى",
+  overdue: "متأخرة", failed: "فشل", delayed: "متأخرة", late: "تأخير", damaged: "تالف", return: "إرجاع", escalated: "مصعّدة",
+};
 export function Stamp({ status }: { status: unknown }) {
+  const { lang } = useI18n();
   const raw = String(status ?? "").toLowerCase();
-  return <span className={`stamp stamp--${STATUS_TONE[raw] ?? "plain"}`}>{raw ? raw.replace(/_/g, " ") : "–"}</span>;
+  const label = lang === "ar" && STATUS_AR[raw] ? STATUS_AR[raw] : raw.replace(/_/g, " ");
+  return <span className={`stamp stamp--${STATUS_TONE[raw] ?? "plain"}`}>{label || "–"}</span>;
 }
 
 function Card({ title, aside, children, kind }: { title: string; aside?: ReactNode; children: ReactNode; kind: string }) {

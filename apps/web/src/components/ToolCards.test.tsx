@@ -124,6 +124,14 @@ describe("ToolCards", () => {
     expect(screen.getByText("Not permitted for your role.")).toBeInTheDocument();
   });
 
+  it("translates stamps in Arabic", () => {
+    localStorage.setItem("nexus_lang", "ar");
+    const { container } = render(<LangProvider><Stamp status="delivered" /><Stamp status="in_transit" /><Stamp status="weird_one" /></LangProvider>);
+    expect(container).toHaveTextContent("تم التسليم");
+    expect(container).toHaveTextContent("weird one");
+    localStorage.removeItem("nexus_lang");
+  });
+
   it("styles stamps by status", () => {
     const { container } = render(<><Stamp status="delivered" /><Stamp status="cancelled" /><Stamp status={undefined} /></>);
     expect(container.querySelector(".stamp--ok")).not.toBeNull();

@@ -183,6 +183,7 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:3px;font-family:
 .kb-form{max-width:none}
 .table th,.table td{padding:8px}.table td{white-space:nowrap}
 .card{padding:12px}.track li{font-size:11px}
+.composer{gap:6px}.composer .btn{padding:8px 10px}.composer textarea{min-width:0}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important;animation:none!important}}
 .timeline{list-style:none;margin:10px 0 0;padding:0;border-top:1px dashed var(--rule)}
