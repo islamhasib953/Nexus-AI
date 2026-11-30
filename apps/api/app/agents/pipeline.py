@@ -19,6 +19,7 @@ from app.agents.collab import (
     review_draft,
     review_with_llm,
     role_model,
+    role_setting,
     tool_policy,
 )
 from app.agents.contracts import AgentProgress, AgentRequest, AgentResponse
@@ -72,7 +73,18 @@ def _llm(
     tokens: int,
     role: str | None = None,
 ):
-    """Call the free model gateway. Returns text or None when no real model is available."""
+    """Call the free model gateway. Returns text or None when no real model is available.
+
+    Model precedence: admin setting for the role > AGENT_ROLE_MODELS env > provider defaults.
+    A disabled admin setting means the role stays rule-based (no model call)."""
+    setting = role_setting(ctx.db, ctx.principal.organization_id, role) if role else None
+    if setting is not None and not setting.enabled:
+        return None
+    preferred = (setting.model_id if setting and setting.model_id else None) or (
+        role_model(model_router.settings, role) if role else None
+    )
+    if setting and setting.max_tokens:
+        tokens = min(tokens, setting.max_tokens)
     try:
         result = model_router.complete(
             ctx.db,
@@ -80,11 +92,13 @@ def _llm(
             CompletionRequest(
                 prompt=prompt,
                 max_output_tokens=tokens,
-                temperature=0.2,
+                temperature=setting.temperature
+                if setting and setting.temperature is not None
+                else 0.2,
                 structured_schema={"type": "object", "required": []} if json_mode else None,
             ),
             run_id=ctx.request.run_id,
-            preferred_model_id=role_model(model_router.settings, role) if role else None,
+            preferred_model_id=preferred,
         )
     except ModelGatewayError:
         return None

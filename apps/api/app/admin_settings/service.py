@@ -17,6 +17,10 @@ KNOWN_AGENTS = {
     "data": "Data & Tools Agent",
     "knowledge": "Knowledge (RAG) Agent",
     "writer": "Answer Writer",
+    # collaboration roles (agents-llm); analyzer/writer settings still apply to analyst/responder
+    "analyst": "Analyst (plans, model-backed)",
+    "responder": "Responder (drafts the answer)",
+    "reviewer": "Reviewer (checks the draft)",
 }
 
 

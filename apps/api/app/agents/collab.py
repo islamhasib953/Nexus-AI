@@ -61,6 +61,24 @@ def role_model(settings: Any, role: str) -> str | None:
     return None
 
 
+LEGACY_SETTING_ROLES = {"analyst": "analyzer", "responder": "writer"}
+
+
+def role_setting(db: Any, org: str, role: str) -> Any:
+    """Admin-editable setting for a collab role (falls back to the older analyzer/writer names).
+    Any lookup problem means no setting: the env/default path applies."""
+    from app.admin_settings.service import get_agent_setting
+
+    try:
+        found = get_agent_setting(db, org, role)
+        legacy = LEGACY_SETTING_ROLES.get(role)
+        if found is None and legacy:
+            found = get_agent_setting(db, org, legacy)
+        return found
+    except Exception:  # noqa: BLE001 - settings must never break a run
+        return None
+
+
 @dataclass
 class Trace:
     handoffs: list[dict[str, Any]] = field(default_factory=list)
@@ -142,7 +160,7 @@ def send_back(code: str, reason: str, fix: str | None = None) -> dict[str, str]:
     return {
         "reason_code": code,
         "reason": _clean(reason, 200),
-        "fix": _clean(fix or REVIEW_FIX[code], 200),
+        "fix": _clean(fix, 200) or REVIEW_FIX[code],
     }
 
 

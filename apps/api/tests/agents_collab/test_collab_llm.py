@@ -287,3 +287,55 @@ def test_no_key_mock_path_stays_rule_based(env):
     )
     assert all(h["model"] is None for h in hs)
     assert hs[-1]["kind"] == "final" and resp is not None
+
+
+def _set(client, role, **kw):
+    from app.admin_settings.models import AgentSettingRow
+    from app.persistence.models import User
+    from sqlalchemy import select
+
+    with client.app.state.database.session_factory() as db:
+        org = db.scalar(
+            select(User.organization_id).where(User.email == "ana.customer@example.test")
+        )
+        db.add(
+            AgentSettingRow(
+                organization_id=org,
+                agent_role=role,
+                model_id=kw.get("model_id", ""),
+                enabled=kw.get("enabled", True),
+                temperature=kw.get("temperature"),
+                max_tokens=kw.get("max_tokens"),
+            )
+        )
+        db.commit()
+
+
+def test_admin_setting_overrides_env_and_defaults(env):
+    client, order = env
+    _set(client, "reviewer", model_id="groq-admin-pick", max_tokens=100, temperature=0.0)
+    _set(client, "writer", model_id="groq-legacy-writer")  # legacy name still applies
+    settings = SimpleNamespace(model_provider="groq", agent_role_models="reviewer=env-pick")
+    _, hs, router = run(
+        client, [_plan(order), f"Order {order} ok.", OK], f"Where is my order {order}?", settings
+    )
+    assert router.preferred[1] == "groq-legacy-writer"
+    assert router.preferred[-1] == "groq-admin-pick"
+    assert router.preferred[0] == GROQ_ROLE_DEFAULTS["analyst"]
+    assert reviewer_handoffs(hs)[-1]["model"] == "groq-admin-pick"
+
+
+def test_admin_disabled_role_stays_rule_based(env):
+    client, order = env
+    _set(client, "reviewer", enabled=False)
+    _set(client, "analyst", enabled=False)
+    resp, hs, router = run(client, [f"Order {order} ok.", OK], f"Where is my order {order}?")
+    assert len(router.prompts) == 1  # only the responder called the model
+    assert not any("USER_MESSAGE" in p for p in router.prompts)
+    assert hs[-1]["kind"] == "final"
+
+
+def test_role_setting_lookup_error_means_no_setting():
+    from app.agents.collab import role_setting
+
+    assert role_setting(object(), "org", "reviewer") is None
