@@ -190,17 +190,26 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
                 order.total = round(total, 2)
                 if status in {"shipped", "delivered"}:
                     delivered = status == "delivered"
+                    stuck = status == "shipped" and int(number) % 4 == 0
                     db.add(
                         Shipment(
                             order_id=order.id,
                             carrier=rng.choice(CARRIERS),
                             tracking_number=f"TRK{rng.randint(10**8, 10**9 - 1)}",
-                            status="delivered" if delivered else "in_transit",
+                            status="delivered"
+                            if delivered
+                            else "delayed"
+                            if stuck
+                            else "in_transit",
                             last_event="Delivered to recipient"
                             if delivered
+                            else "Held at customs, awaiting clearance"
+                            if stuck
                             else "Departed regional hub",
                             eta=placed + timedelta(days=4 if delivered else 6)
                             if delivered
+                            else now - timedelta(days=2)
+                            if stuck
                             else now + timedelta(days=rng.randint(1, 3)),
                         )
                     )
