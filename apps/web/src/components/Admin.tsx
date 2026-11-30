@@ -2,20 +2,79 @@ import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react"
 
 import { adminAddKnowledge, adminDeleteKnowledge, adminListKnowledge, adminListUsers, adminSetRole, adminUploadKnowledge, AdminUser, AUDIENCES, getOperationsOverview, KnowledgeDoc, OperationsOverview, ROLES } from "../api/client";
 
-type Tab = "users" | "knowledge" | "health";
+type Tab = "users" | "knowledge" | "audit" | "usage" | "health";
+
+type AuditEntry = { id: string; created_at: string; actor_id: string; action: string; resource_type: string; resource_id: string | null; outcome: string; details: Record<string, unknown> };
+type KnowledgeDetail = KnowledgeDoc & { content: string };
+type UsageReport = {
+  window_days: number;
+  generated_at: string;
+  model_calls: number;
+  input_tokens: number;
+  output_tokens: number;
+  estimated_cost_usd: number;
+  note: string;
+  by_provider: { provider: string; calls: number; tokens: number }[];
+  by_model: { model: string; calls: number }[];
+  runs: { total: number; failed: number };
+  agent_calls: number;
+};
+
+/* Endpoints without a client.ts helper yet (admin status, audit, usage, knowledge edit).
+   Same base URL and bearer token as the shared client. */
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
+
+async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = typeof localStorage === "undefined" ? "" : localStorage.getItem("nexus_access_token") ?? "";
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` };
+  if (init?.body) headers["Content-Type"] = "application/json";
+  const response = await fetch(`${apiBase}${path}`, { ...init, headers });
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const body = await response.json();
+      if (typeof body?.detail === "string") message = body.detail;
+    } catch { /* keep the status message */ }
+    throw new Error(message);
+  }
+  if (response.status === 204) return undefined as T;
+  return (await response.json()) as T;
+}
+
+const setUserActive = (userId: string, isActive: boolean) =>
+  adminFetch<AdminUser & { changed: boolean }>(`/api/v1/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ is_active: isActive }) });
+const getAuditLog = (action: string) =>
+  adminFetch<{ items: AuditEntry[] }>(`/api/v1/admin/audit${action ? `?action=${encodeURIComponent(action)}` : ""}`);
+const getUsage = (days: number) => adminFetch<UsageReport>(`/api/v1/admin/usage?days=${days}`);
+const getKnowledgeDoc = (id: string) => adminFetch<KnowledgeDetail>(`/api/v1/admin/knowledge/${id}`);
+const editKnowledgeDoc = (id: string, patch: { title?: string; content?: string }) =>
+  adminFetch<KnowledgeDoc>(`/api/v1/admin/knowledge/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+const reindexKnowledgeDoc = (id: string) =>
+  adminFetch<KnowledgeDoc>(`/api/v1/admin/knowledge/${id}/reindex`, { method: "POST" });
+
+const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function Admin({ selfId }: { selfId: string }) {
   const [tab, setTab] = useState<Tab>("users");
+  const tabs: { id: Tab; label: string }[] = [
+    { id: "users", label: "Users & roles" },
+    { id: "knowledge", label: "Knowledge" },
+    { id: "audit", label: "Audit log" },
+    { id: "usage", label: "Usage & cost" },
+    { id: "health", label: "Service health" },
+  ];
   return (
     <section className="admin">
       <header className="chat__head"><div><h2>Administration</h2><p className="muted">Manage who can see what, and what the assistant knows.</p></div></header>
       <div className="tabs tabs--page" role="tablist" aria-label="Administration sections">
-        {(["users", "knowledge", "health"] as Tab[]).map((t) => (
-          <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? "tab tab--on" : "tab"} onClick={() => setTab(t)}>{t === "users" ? "Users & roles" : t === "knowledge" ? "Knowledge" : "Service health"}</button>
+        {tabs.map((t) => (
+          <button key={t.id} role="tab" aria-selected={tab === t.id} className={tab === t.id ? "tab tab--on" : "tab"} onClick={() => setTab(t.id)}>{t.label}</button>
         ))}
       </div>
       {tab === "users" && <Users selfId={selfId} />}
       {tab === "knowledge" && <Knowledge />}
+      {tab === "audit" && <AuditLog />}
+      {tab === "usage" && <Usage />}
       {tab === "health" && <Health />}
     </section>
   );
@@ -28,14 +87,22 @@ function Users({ selfId }: { selfId: string }) {
   const load = useCallback(() => adminListUsers().then((r) => setUsers(r.items)).catch((e) => setMessage(String(e.message))).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
   const change = async (user: AdminUser, role: string) => {
-    try { await adminSetRole(user.user_id, role); setMessage(`${user.email} is now ${role}.`); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Failed."); }
+    try { await adminSetRole(user.user_id, role); setMessage(`${user.email} is now ${role}.`); await load(); } catch (e) { setMessage(err(e, "Failed.")); }
+  };
+  const toggle = async (user: AdminUser) => {
+    try {
+      const next = !user.is_active;
+      await setUserActive(user.user_id, next);
+      setMessage(`${user.email} ${next ? "reactivated" : "deactivated"}.`);
+      await load();
+    } catch (e) { setMessage(err(e, "Failed.")); }
   };
   return (
     <div className="panel">
       {message && <p className="notice" role="status">{message}</p>}
       {loading && <p className="muted" role="status">Loading users…</p>}
       <div className="table-wrap"><table className="table">
-        <thead><tr><th>Name</th><th>Email</th><th>Role</th></tr></thead>
+        <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th /></tr></thead>
         <tbody>
           {users.map((u) => (
             <tr key={u.user_id}>
@@ -45,11 +112,17 @@ function Users({ selfId }: { selfId: string }) {
                   {ROLES.map((r) => <option key={r} value={r}>{r === "customer" ? "customer" : r === "admin" ? "admin" : `${r} department`}</option>)}
                 </select>
               </td>
+              <td><span className={u.is_active ? "chip chip--ok" : "chip chip--warn"}>{u.is_active ? "active" : "inactive"}</span></td>
+              <td>
+                <button className="link link--danger" disabled={u.user_id === selfId} aria-label={`${u.is_active ? "Deactivate" : "Reactivate"} ${u.email}`} onClick={() => toggle(u)}>
+                  {u.is_active ? "Deactivate" : "Reactivate"}
+                </button>
+              </td>
             </tr>
           ))}
         </tbody>
       </table></div>
-      <p className="hint">Everyone who signs up starts as a customer. Changing a role takes effect on their next message.</p>
+      <p className="hint">Everyone who signs up starts as a customer. Changing a role takes effect on their next message. Deactivated accounts cannot log in; reactivating also clears a login lockout.</p>
     </div>
   );
 }
@@ -59,34 +132,60 @@ function Knowledge() {
   const [scope, setScope] = useState("customer_kb");
   const [title, setTitle] = useState("");
   const [content, setContent] = useState("");
+  const [editing, setEditing] = useState<KnowledgeDoc | null>(null);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(true);
   const load = useCallback(() => adminListKnowledge().then((r) => setDocs(r.items)).catch((e) => setMessage(String(e.message))).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
+  const reset = () => { setEditing(null); setTitle(""); setContent(""); };
   const add = async (event: FormEvent) => {
     event.preventDefault();
-    try { const doc = await adminAddKnowledge(scope, title, content); setMessage(`Saved "${doc.title}"${doc.secrets_redacted ? ` (${doc.secrets_redacted} secret(s) removed)` : ""}.`); setTitle(""); setContent(""); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Failed."); }
+    try { const doc = await adminAddKnowledge(scope, title, content); setMessage(`Saved "${doc.title}"${doc.secrets_redacted ? ` (${doc.secrets_redacted} secret(s) removed)` : ""}.`); reset(); await load(); } catch (e) { setMessage(err(e, "Failed.")); }
+  };
+  const saveEdit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!editing) return;
+    try { const doc = await editKnowledgeDoc(editing.id, { title, content }); setMessage(`Updated "${doc.title}" (v${doc.version}, re-indexed).`); reset(); await load(); } catch (e) { setMessage(err(e, "Update failed.")); }
+  };
+  const startEdit = async (doc: KnowledgeDoc) => {
+    try {
+      const full = await getKnowledgeDoc(doc.id);
+      setEditing(doc); setScope(doc.scope); setTitle(full.title); setContent(full.content); setMessage("");
+    } catch (e) { setMessage(err(e, "Could not load the document.")); }
+  };
+  const reindex = async (doc: KnowledgeDoc) => {
+    try { const done = await reindexKnowledgeDoc(doc.id); setMessage(`Re-indexed "${done.title}" (v${done.version}).`); await load(); } catch (e) { setMessage(err(e, "Re-index failed.")); }
   };
   const upload = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     event.target.value = "";
     if (!file) return;
-    try { const doc = await adminUploadKnowledge(scope, file); setMessage(`Uploaded "${doc.title}".`); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Upload failed."); }
+    try { const doc = await adminUploadKnowledge(scope, file); setMessage(`Uploaded "${doc.title}".`); await load(); } catch (e) { setMessage(err(e, "Upload failed.")); }
   };
   const label = (value: string) => AUDIENCES.find((a) => a.value === value)?.label ?? value;
   return (
     <div className="panel">
       {message && <p className="notice" role="status">{message}</p>}
-      <form onSubmit={add} className="kb-form">
+      <form onSubmit={editing ? saveEdit : add} className="kb-form">
         <label>Who can use it
-          <select value={scope} onChange={(e) => setScope(e.target.value)}>{AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
+          <select value={scope} disabled={editing !== null} onChange={(e) => setScope(e.target.value)}>{AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
         </label>
         <label>Title<input dir="auto" required value={title} onChange={(e) => setTitle(e.target.value)} /></label>
         <label>Content<textarea dir="auto" required rows={6} value={content} onChange={(e) => setContent(e.target.value)} placeholder="Paste a policy, FAQ or procedure…" /></label>
         <div className="row">
-          <button className="btn btn--primary">Add to knowledge</button>
-          <label className="btn btn--ghost filebtn">Upload a file<input type="file" hidden accept=".pdf,.docx,.txt,.md,.csv,.json" onChange={upload} /></label>
+          {editing ? (
+            <>
+              <button className="btn btn--primary">Save changes</button>
+              <button type="button" className="btn btn--ghost" onClick={reset}>Cancel edit</button>
+            </>
+          ) : (
+            <>
+              <button className="btn btn--primary">Add to knowledge</button>
+              <label className="btn btn--ghost filebtn">Upload a file<input type="file" hidden accept=".pdf,.docx,.txt,.md,.csv,.json" onChange={upload} /></label>
+            </>
+          )}
         </div>
+        {editing && <p className="hint">Editing "{editing.title}". Saving creates a new version and re-indexes it; the audience stays {label(editing.scope)}.</p>}
       </form>
       {loading && <p className="muted" role="status">Loading knowledge…</p>}
       {!loading && docs.length === 0 && <p className="muted">No documents yet.</p>}
@@ -95,10 +194,92 @@ function Knowledge() {
         <tbody>
           {docs.map((d) => (
             <tr key={d.id}><td>{d.title}</td><td><span className="chip">{label(d.scope)}</span></td><td>v{d.version}</td>
-              <td><button className="link link--danger" aria-label={`Delete ${d.title}`} onClick={async () => { try { await adminDeleteKnowledge(d.id); await load(); } catch (e) { setMessage(e instanceof Error ? e.message : "Delete failed."); } }}>Delete</button></td></tr>
+              <td className="row">
+                <button className="link" aria-label={`Edit ${d.title}`} onClick={() => startEdit(d)}>Edit</button>
+                <button className="link" aria-label={`Re-index ${d.title}`} onClick={() => reindex(d)}>Re-index</button>
+                <button className="link link--danger" aria-label={`Delete ${d.title}`} onClick={async () => { try { await adminDeleteKnowledge(d.id); await load(); } catch (e) { setMessage(err(e, "Delete failed.")); } }}>Delete</button>
+              </td></tr>
           ))}
         </tbody>
       </table></div>
+    </div>
+  );
+}
+
+function AuditLog() {
+  const [entries, setEntries] = useState<AuditEntry[]>([]);
+  const [action, setAction] = useState("");
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(true);
+  const load = useCallback((filter: string) => {
+    return getAuditLog(filter).then((r) => setEntries(r.items)).catch((e) => setMessage(err(e, "Failed."))).finally(() => setLoading(false));
+  }, []);
+  useEffect(() => { void load(""); }, [load]);
+  return (
+    <div className="panel">
+      {message && <p className="notice" role="status">{message}</p>}
+      <form className="row" onSubmit={(e) => { e.preventDefault(); setLoading(true); void load(action.trim()); }}>
+        <label>Action filter<input value={action} onChange={(e) => setAction(e.target.value)} placeholder="e.g. user. or finance." /></label>
+        <button className="btn btn--ghost">Apply</button>
+      </form>
+      {loading && <p className="muted" role="status">Loading audit log…</p>}
+      {!loading && entries.length === 0 && <p className="muted">No audit entries yet.</p>}
+      <div className="table-wrap"><table className="table">
+        <thead><tr><th>Time</th><th>Action</th><th>Resource</th><th>Outcome</th><th>Details</th></tr></thead>
+        <tbody>
+          {entries.map((entry) => (
+            <tr key={entry.id}>
+              <td>{new Date(entry.created_at).toLocaleString()}</td>
+              <td>{entry.action}</td>
+              <td>{entry.resource_type}{entry.resource_id ? ` ${entry.resource_id}` : ""}</td>
+              <td><span className={entry.outcome === "success" ? "chip chip--ok" : "chip chip--warn"}>{entry.outcome}</span></td>
+              <td><code>{Object.keys(entry.details).length ? JSON.stringify(entry.details) : "-"}</code></td>
+            </tr>
+          ))}
+        </tbody>
+      </table></div>
+      <p className="hint">Every sensitive action is recorded here: role and status changes, knowledge edits, tool executions, refund and credit-note decisions.</p>
+    </div>
+  );
+}
+
+function Usage() {
+  const [days, setDays] = useState(7);
+  const [state, setState] = useState<{ days: number; report: UsageReport | null }>({ days: 7, report: null });
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    let alive = true;
+    getUsage(days)
+      .then((report) => { if (alive) setState({ days, report }); })
+      .catch((e) => { if (alive) setMessage(err(e, "Unavailable")); });
+    return () => { alive = false; };
+  }, [days]);
+  if (message) return <div className="panel"><p className="alert" role="alert">{message}</p></div>;
+  if (state.days !== days || !state.report) return <div className="panel"><p className="muted" role="status">Loading usage…</p></div>;
+  const report = state.report;
+  return (
+    <div className="panel">
+      <label>Window
+        <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="Usage window">
+          {[7, 30, 90].map((d) => <option key={d} value={d}>last {d} days</option>)}
+        </select>
+      </label>
+      <div className="metrics">
+        <Metric label="Model calls" value={String(report.model_calls)} meta={`${report.input_tokens + report.output_tokens} tokens`} />
+        <Metric label="Estimated cost" value={`$${report.estimated_cost_usd.toFixed(4)}`} meta="free models only" />
+        <Metric label="Runs" value={String(report.runs.total)} meta={`${report.runs.failed} failed`} />
+        <Metric label="Agent calls" value={String(report.agent_calls)} meta={`last ${report.window_days} days`} />
+      </div>
+      <h3>By provider</h3>
+      <div className="providers">
+        {report.by_provider.length === 0 && <span className="muted">No model calls in this window.</span>}
+        {report.by_provider.map((p) => <span key={p.provider} className="chip">{p.provider}: {p.calls} calls, {p.tokens} tokens</span>)}
+      </div>
+      <h3>By model</h3>
+      <div className="providers">
+        {report.by_model.map((m) => <span key={m.model} className="chip">{m.model}: {m.calls}</span>)}
+      </div>
+      <p className="hint">{report.note}</p>
     </div>
   );
 }

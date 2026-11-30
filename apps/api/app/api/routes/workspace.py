@@ -254,6 +254,7 @@ def get_conversation(
                 "id": message.id,
                 "role": message.role,
                 "content": message.content,
+                "meta": message.meta,
                 "created_at": message.created_at.isoformat(),
             }
             for message in messages
@@ -453,13 +454,18 @@ async def stream_run(
                 if last_event_id is None or event.sequence > last_event_id:
                     yield encode_event(event)
             return
+        meta: dict = {"tool_results": [], "citations": []}
         for progress in agent_response.progress:
-            progress_event = add_event(
-                db,
-                run,
-                progress.event_type,
-                {"agent_id": progress.agent_id, "message": progress.message},
+            if progress.event_type == "tool_result" and progress.data is not None:
+                meta["tool_results"].append(progress.data)
+            elif progress.event_type == "citations" and progress.data is not None:
+                meta["citations"].extend(progress.data.get("citations", []))
+            payload = (
+                dict(progress.data)
+                if progress.data is not None
+                else {"agent_id": progress.agent_id, "message": progress.message}
             )
+            progress_event = add_event(db, run, progress.event_type, payload)
             db.commit()
             emitted = progress_event.sequence
             if last_event_id is None or progress_event.sequence > last_event_id:
@@ -509,6 +515,7 @@ async def stream_run(
                     run_id=current.id,
                     role="assistant",
                     content=content,
+                    meta=meta if (meta["tool_results"] or meta["citations"]) else None,
                 )
             )
             transition_run(db, current, "completed")

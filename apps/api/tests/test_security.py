@@ -272,3 +272,24 @@ def test_audit_records_tool_and_document_events(tmp_path: Path) -> None:
             actions = {log.action for log in logs}
             assert "document.ingest" in actions
             assert "tool.execute" in actions
+
+
+def test_customer_sees_only_own_approvals_staff_sees_queue(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        customer = auth(client, "customer")
+        internal = auth(client, "internal")
+        assert client.post(
+            "/api/v1/approvals",
+            headers=internal,
+            json={"action_type": "admin.delete_customer", "payload": {}},
+        ).status_code in (201, 403)
+        mine = client.post(
+            "/api/v1/approvals",
+            headers=customer,
+            json={"action_type": "admin.delete_customer", "payload": {}},
+        )
+        assert mine.status_code == 201
+        seen = client.get("/api/v1/approvals", headers=customer).json()["items"]
+        assert [i["id"] for i in seen] == [mine.json()["id"]]
+        staff = client.get("/api/v1/approvals", headers=internal).json()["items"]
+        assert mine.json()["id"] in [i["id"] for i in staff]

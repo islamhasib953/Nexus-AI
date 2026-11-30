@@ -20,18 +20,18 @@ describe("Chat", () => {
   it("renders history, Arabic content with auto direction and the empty state", () => {
     setup(customer, detail("c1", "Order help", [{ id: "m1", role: "user", content: "أين طلبي؟", created_at: "" }, { id: "m2", role: "assistant", content: "تم الشحن", created_at: "" }]));
     expect(screen.getByText("أين طلبي؟")).toHaveAttribute("dir", "auto");
-    expect(screen.getByText("Customer support", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("replies in your language", { exact: false })).toBeInTheDocument();
   });
 
   it("shows the customer and staff empty states", () => {
     setup();
-    expect(screen.getByText(/attach a file/)).toBeInTheDocument();
+    expect(screen.getByText(/Ask about your orders/)).toBeInTheDocument();
   });
 
   it("shows the staff empty state", () => {
     setup(admin);
-    expect(screen.getByText(/customers, stock/)).toBeInTheDocument();
-    expect(screen.getByText(/admin workspace/)).toBeInTheDocument();
+    expect(screen.getByText(/Full access across departments/)).toBeInTheDocument();
+    expect(screen.getByText(/Admin · replies/)).toBeInTheDocument();
   });
 
   it("sends, streams steps and deltas, then reloads", async () => {

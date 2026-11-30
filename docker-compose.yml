@@ -3,7 +3,8 @@ services:
     build:
       context: ./apps/api
     env_file:
-      - .env
+      - path: .env
+        required: false
     environment:
       API_HOST: 0.0.0.0
       API_PORT: 8000

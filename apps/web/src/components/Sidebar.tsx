@@ -1,6 +1,8 @@
 import { useState } from "react";
 
 import { Account, Conversation } from "../api/client";
+import { useI18n } from "../lib/i18n";
+import { roleProfile } from "../lib/roles";
 
 export type Page = "chat" | "admin";
 
@@ -11,22 +13,28 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
   const [editing, setEditing] = useState("");
   const [title, setTitle] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [search, setSearch] = useState("");
+  const { t, lang, setLang } = useI18n();
+  const needle = search.trim().toLowerCase();
+  const shown = needle ? items.filter((c) => c.title.toLowerCase().includes(needle)) : items;
   const commit = (id: string) => { const value = title.trim(); if (value) void onRename(id, value); setEditing(""); };
   return (
     <aside className="side" id="sidebar" aria-label="Sidebar">
-      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{account.role}</span></div></div>
-      <button className="btn btn--primary btn--block" onClick={() => { onPage("chat"); void onNew(); }}>+ New chat</button>
+      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div></div>
+      <button className="btn btn--primary btn--block" onClick={() => { onPage("chat"); void onNew(); }}>{t("nav.newChat")}</button>
       {account.role === "admin" && (
         <nav className="side__nav" aria-label="Sections">
-          <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>Chat</button>
-          <button aria-current={page === "admin" ? "page" : undefined} className={page === "admin" ? "nav nav--on" : "nav"} onClick={() => onPage("admin")}>Admin</button>
+          <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>{t("nav.chat")}</button>
+          <button aria-current={page === "admin" ? "page" : undefined} className={page === "admin" ? "nav nav--on" : "nav"} onClick={() => onPage("admin")}>{t("nav.admin")}</button>
         </nav>
       )}
-      <p className="side__label">Conversations</p>
-      <ul className="convs" aria-label="Conversations">
-        {loading && <li className="muted small" role="status">Loading conversations…</li>}
-        {!loading && items.length === 0 && <li className="muted small">No conversations yet.</li>}
-        {items.map((c) => (
+      <p className="side__label">{t("nav.conversations")}</p>
+      {items.length > 3 && <input className="side__search" type="search" dir="auto" aria-label={t("nav.search")} placeholder={t("nav.searchPlaceholder")} value={search} onChange={(e) => setSearch(e.target.value)} />}
+      <ul className="convs" aria-label={t("nav.conversations")}>
+        {loading && <li className="skeleton" role="status" aria-label={t("nav.loading")}><i /><i /><i /></li>}
+        {!loading && items.length === 0 && <li className="muted small">{t("nav.empty")}</li>}
+        {!loading && items.length > 0 && shown.length === 0 && <li className="muted small">{t("nav.noMatches")}</li>}
+        {shown.map((c) => (
           <li key={c.id} className={c.id === activeId && page === "chat" ? "conv conv--on" : "conv"}>
             {editing === c.id ? (
               <input dir="auto" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onBlur={() => commit(c.id)} onKeyDown={(e) => { if (e.key === "Enter") commit(c.id); if (e.key === "Escape") setEditing(""); }} aria-label="Conversation name" />
@@ -46,7 +54,7 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
       </ul>
       <div className="side__foot">
         <span className="small">{account.full_name || account.email}</span>
-        <button className="link" onClick={onSignOut}>Sign out</button>
+        <span className="side__actions"><button className="link" aria-label={t("nav.languageLabel")} onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{t("nav.language")}</button><button className="link" onClick={onSignOut}>{t("nav.signOut")}</button></span>
       </div>
     </aside>
   );

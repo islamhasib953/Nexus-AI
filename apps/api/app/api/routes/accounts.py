@@ -160,3 +160,49 @@ def change_role(
     )
     db.commit()
     return user_payload(user)
+
+
+class StatusChange(BaseModel):
+    is_active: bool
+
+
+@router.post("/admin/users/{user_id}/status")
+def set_user_status(
+    user_id: str,
+    body: StatusChange,
+    admin: Principal = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    user = db.get(User, user_id)
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found.")
+    if user.id == admin.user_id:
+        raise HTTPException(status_code=409, detail="Admins cannot change their own status.")
+    if bool(user.is_active) == body.is_active:
+        return user_payload(user) | {"is_active": bool(user.is_active), "changed": False}
+    user.is_active = 1 if body.is_active else 0
+    if body.is_active:
+        # Reactivation also clears any login lockout.
+        user.failed_logins = 0
+        user.locked_until = None
+    record_audit(
+        db,
+        admin,
+        action="user.reactivated" if body.is_active else "user.deactivated",
+        resource_type="user",
+        resource_id=user.id,
+        outcome="success",
+        details={"email": user.email},
+    )
+    db.commit()
+    return user_payload(user) | {"is_active": bool(user.is_active), "changed": True}
+
+
+# Admin routers owned next to accounts. They use /admin/... prefixes and rely on this
+# router's /api/v1 prefix; import at the bottom so their import of require_admin (and
+# routes/knowledge.py's) resolves after the definitions above.
+from app.api.routes import admin_audit, admin_knowledge, admin_usage  # noqa: E402
+
+router.include_router(admin_audit.router)
+router.include_router(admin_knowledge.router)
+router.include_router(admin_usage.router)

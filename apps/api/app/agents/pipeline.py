@@ -18,9 +18,11 @@ from app.core.auth import Principal
 from app.core.roles import knowledge_scopes_for, workspace_for_role
 from app.llm.models import CompletionRequest, ModelGatewayError
 from app.llm.router import ModelRouter
+from app.memory.personal import get_user_memory, refresh_user_memory
+from app.memory.tools import plan_extra_calls, run_tool, tools_for
 from app.persistence.models import Message
 from app.rag.service import DocumentService
-from app.retail.tools import ToolDenied, ToolError, run_tool, tools_for
+from app.retail.tools import ToolDenied, ToolError
 from app.security.guard import redact, scan, scrub_object
 
 ORDER_RE = re.compile(r"\bNX-?\s?(\d{4,6})\b", re.I)
@@ -41,6 +43,7 @@ class Context:
     tool_results: list[dict[str, Any]] = field(default_factory=list)
     evidence: list[Any] = field(default_factory=list)
     input_findings: list[str] = field(default_factory=list)
+    user_memory: str = ""
     llm_used: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
@@ -252,8 +255,25 @@ class AnalyzerAgent:
         if not name_hint:
             m = re.search(r"(?:for|of|customer|about)\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)+)", p)
             name_hint = m.group(1) if m else None
+        inv = re.search(r"INV-\d+", p)
         if role == "finance":
-            if re.search(r"balance|owe|outstanding|invoice|overdue|رصيد|فاتورة", low):
+            if re.search(r"aging|ageing", low):
+                intent = "data_query"
+                calls.append({"name": "aging_report", "arguments": {}})
+            elif inv and re.search(r"credit note", low):
+                intent = "data_query"
+                calls.append(
+                    {
+                        "name": "issue_credit_note",
+                        "arguments": {"invoice": inv.group(0), "reason": p[:500]},
+                    }
+                )
+            elif re.search(r"revenue|collected", low) and re.search(
+                r"between|period|from \d{4}|last \d+ days", low
+            ):
+                intent = "data_query"
+                calls.append({"name": "revenue_by_period", "arguments": {}})
+            elif re.search(r"balance|owe|outstanding|invoice|overdue|رصيد|فاتورة", low):
                 intent = "data_query"
                 if name_hint:
                     calls.append({"name": "customer_balance", "arguments": {"customer": name_hint}})
@@ -264,9 +284,43 @@ class AnalyzerAgent:
                             "arguments": {"status": "overdue" if "overdue" in low else ""},
                         }
                     )
-            if re.search(r"revenue|total sales|collected|summary|ايراد|إيراد", low):
+            elif re.search(r"revenue|total sales|collected|summary|ايراد|إيراد", low):
                 intent = "data_query"
                 calls.append({"name": "revenue_summary", "arguments": {}})
+        if role == "sales" and not calls:
+            if re.search(r"pipeline|funnel", low):
+                intent = "data_query"
+                calls.append({"name": "sales_pipeline", "arguments": {}})
+            elif re.search(r"top customers?|best customers?", low):
+                intent = "data_query"
+                calls.append({"name": "top_customers", "arguments": {}})
+            elif re.search(r"quote|عرض سعر", low):
+                skus = re.findall(r"NX-[A-Za-z]{2}-\d{3}", p)
+                if skus and name_hint:
+                    arguments: dict = {"customer": name_hint, "items": skus}
+                    discount = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent)", low)
+                    if discount:
+                        arguments["discount_pct"] = float(discount.group(1))
+                    intent = "data_query"
+                    calls.append({"name": "draft_quote", "arguments": arguments})
+        if role == "admin" and not calls:
+            if re.search(r"audit", low):
+                intent = "data_query"
+                calls.append({"name": "audit_log_view", "arguments": {}})
+            elif re.search(r"usage|tokens? used|consumption", low):
+                intent = "data_query"
+                calls.append({"name": "usage_and_cost", "arguments": {}})
+            elif re.search(r"deactivate|reactivate|disable|suspend", low) and email:
+                intent = "data_query"
+                calls.append(
+                    {
+                        "name": "admin_set_user_active",
+                        "arguments": {
+                            "email": email.group(0),
+                            "active": "reactivate" in low,
+                        },
+                    }
+                )
         if role in ("sales", "support", "finance", "admin") and name_hint and not calls:
             intent = "data_query"
             calls.append({"name": "customer_profile", "arguments": {"customer": name_hint}})
@@ -285,6 +339,27 @@ class AnalyzerAgent:
         if role in ("support", "logistics") and re.search(r"open issues|complaints|tickets", low):
             intent = "data_query"
             calls.append({"name": "list_open_issues", "arguments": {}})
+        if re.search(r"delayed|late shipment|overdue shipment|متأخر", low) and role in (
+            "logistics",
+            "support",
+            "admin",
+        ):
+            calls = [c for c in calls if c["name"] != "shipments_overview"]
+            calls.append({"name": "delayed_shipments", "arguments": {}})
+            intent = "data_query"
+        if role in ("sales", "admin") and re.search(
+            r"top.?sell|best.?sell|orders by status|sales summary|pipeline|الأكثر مبيع|الاكثر مبيع",
+            low,
+        ):
+            intent = "data_query"
+            calls.append({"name": "sales_summary", "arguments": {}})
+        if role == "admin" and re.search(r"revenue|ايراد|إيراد", low):
+            intent = "data_query"
+            calls.append({"name": "revenue_summary", "arguments": {}})
+        extra = plan_extra_calls(role, p, number)
+        if extra:
+            intent = "data_query"
+            calls = [c for c in calls if c["name"] != "order_status"] + extra
         if knowledge and intent == "other":
             intent = "policy_question"
         if re.fullmatch(r"\W*(hi|hello|hey|thanks|thank you|مرحبا|اهلا|أهلا|شكرا)\W*", low):
@@ -407,9 +482,11 @@ class WriterAgent:
             "Never invent contact details (emails, phone numbers, opening hours, addresses), prices or totals that are not in DATA/KNOWLEDGE; "
             "if asked how to contact support and KNOWLEDGE has no contact details, say to use the in-app chat or report an order issue here. "
             "Quote totals and counts exactly as given in DATA; never add numbers up yourself. "
+            "All money is in the currency given in DATA (USD by default); never convert it or name another currency, in any language. "
             "Tool results always belong to the signed-in user: never attribute them to another person or email the user asked about.\n"
             f"User role: {ctx.principal.role}\n"
             f"Input security note: {'the user included a secret which was removed; tell them not to share secrets' if ctx.input_findings else 'none'}\n"
+            f"Personal memory (this user only, never mention it to anyone else): {ctx.user_memory or 'none'}\n"
             f"Conversation so far:\n{history}\n"
             f"DATA (database tool results, JSON):\n{json.dumps(ctx.tool_results, ensure_ascii=False, default=str)[:6000]}\n"
             f"KNOWLEDGE:\n{evidence}\n"
@@ -485,6 +562,49 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
         return "\n".join(out)
     if name == "report_order_issue":
         return f"I opened issue {data['issue_id'][:8]} ({data['category']}) for order {data['order_number']}. {data['message']}"
+    if name == "order_timeline":
+        rows = data["timeline"]
+        head = f"Order {data['order_number']} ({data['status']}) timeline:"
+        if not rows:
+            return head + "\nNo entries yet."
+        return (
+            head
+            + "\n"
+            + "\n".join(
+                f"- {r['at'][:16]} [{r['kind']}{'/' + r['visibility'] if 'visibility' in r else ''}] {r['text']}"
+                for r in rows
+            )
+        )
+    if name == "add_case_note":
+        return f"Note added to {data['order_number']} ({data['visibility']}-visible)."
+    if name == "update_shipment":
+        return f"Shipment for {data['order_number']} set to {data['shipment_status']}; order is {data['order_status']}."
+    if name == "finance_order_view":
+        lines = [
+            f"Order {data['order_number']}: {data['status']}, total {data['total']} {data['currency']}"
+        ]
+        lines += [
+            f"- {i['invoice']}: {i['amount']} billed, {i['paid']} paid ({i['status']})"
+            for i in data["invoices"]
+        ]
+        lines.append(
+            "Refund review needed." if data["refund_review_needed"] else "No refund review needed."
+        )
+        return "\n".join(lines)
+    if name == "my_memory":
+        return "What I remember about you (visible only to you):\n" + data["memory"]
+    if name == "forget_my_memory":
+        return (
+            "Your memory summary was erased."
+            if data["forgotten"]
+            else "There was nothing to erase."
+        )
+    if name == "web_search":
+        if not data["results"]:
+            return "Web search found nothing usable."
+        return "Public web results (not company data):\n" + "\n".join(
+            f"- {r['title']}: {r['snippet']} ({r['url']})" for r in data["results"]
+        )
     if name == "customer_balance":
         lines = [f"{data['customer']}: outstanding balance {data['outstanding_balance']} USD"]
         lines += [
@@ -555,11 +675,17 @@ class ChatPipeline:
         ctx = Context(
             db, principal, request, request.prompt, history, bool(ARABIC_RE.search(request.prompt))
         )
+        ctx.user_memory = get_user_memory(db, principal.user_id)
         progress: list[AgentProgress] = []
         task = request.run_id
 
         def trace(agent, msg):
             progress.append(AgentProgress(event_type="agent_step", message=msg, agent_id=agent))
+
+        def emit(event_type, agent, data):
+            progress.append(
+                AgentProgress(event_type=event_type, message="", agent_id=agent, data=data)
+            )
 
         guard_in = self.bus.send(
             A2AMessage(
@@ -601,6 +727,19 @@ class ChatPipeline:
                 "data",
                 f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
             )
+            for result in ctx.tool_results:
+                emit(
+                    "tool_result",
+                    "data",
+                    scrub_object(
+                        {
+                            "tool": result.get("tool"),
+                            "ok": bool(result.get("ok")),
+                            "data": result.get("data") if result.get("ok") else None,
+                            "error": None if result.get("ok") else result.get("error"),
+                        }
+                    ),
+                )
         if plan_msg.parts["needs_knowledge"]:
             know = self.bus.send(
                 A2AMessage(
@@ -615,6 +754,24 @@ class ChatPipeline:
             trace(
                 "knowledge", f"Searched knowledge: {len(know.parts['sources'])} relevant source(s)."
             )
+            if ctx.evidence:
+                emit(
+                    "citations",
+                    "knowledge",
+                    {
+                        "citations": [
+                            scrub_object(
+                                {
+                                    "title": c.title,
+                                    "document_id": c.document_id,
+                                    "chunk_index": c.chunk_index,
+                                    "excerpt": c.excerpt[:300],
+                                }
+                            )
+                            for c in ctx.evidence
+                        ]
+                    },
+                )
         written = self.bus.send(
             A2AMessage("coordinator", "writer", "task", {"text": ctx.prompt}, task), ctx
         )
@@ -651,6 +808,7 @@ class ChatPipeline:
         ):
             titles = ", ".join(dict.fromkeys(c.title for c in ctx.evidence))
             content += f"\n\nSources: {titles}"
+        refresh_user_memory(db, principal.user_id)
         return AgentResponse(
             agent_id="pipeline",
             content=content or "I couldn't produce an answer.",

@@ -1,0 +1,277 @@
+"""Tools added by the shared-memory layer, merged with the retail tools.
+
+`run_tool` and `tools_for` here are what the chat pipeline calls. They wrap `app.retail.tools`
+so retail tools keep working unchanged and any new tool there stays visible.
+"""
+
+import re
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.auth import Principal
+from app.memory import personal, timeline
+from app.memory.models import CUSTOMER_VISIBLE, STAFF_ONLY
+from app.memory.search import SEARCH_ROLES, SearchRefused, web_search
+from app.persistence.models import Invoice, Order, OrderIssue, Shipment
+from app.retail import tools as retail
+from app.retail.tools import ALL, STAFF, RetailTool, ToolDenied, ToolError
+from app.security.audit import record_audit
+from app.security.guard import scrub_object
+
+SHIPMENT_STATUSES = {
+    "label_created",
+    "in_transit",
+    "delayed",
+    "out_for_delivery",
+    "delivered",
+    "returned",
+    "lost",
+}
+NOTE_KINDS = {"note", "refund", "call", "escalation"}
+ORDER_ARG = {"order_number": "e.g. NX-10042"}
+
+
+def _order(db: Session, principal: Principal, number: str) -> Order:
+    return retail._get_order(db, principal, number)  # same ownership rule as order_status
+
+
+def order_timeline(db, principal, args):
+    order = _order(db, principal, args.get("order_number", ""))
+    staff = principal.role in STAFF
+    return {
+        "order_number": order.order_number,
+        "status": order.status,
+        "timeline": timeline.read_timeline(db, order, staff=staff),
+    }
+
+
+def add_case_note(db, principal, args):
+    order = _order(db, principal, args.get("order_number", ""))
+    text = (args.get("note") or "").strip()
+    if not text:
+        raise ToolError("Write the note text.")
+    visibility = CUSTOMER_VISIBLE if args.get("visibility") == CUSTOMER_VISIBLE else STAFF_ONLY
+    kind = args.get("kind") if args.get("kind") in NOTE_KINDS else "note"
+    entry = timeline.add_entry(db, order, principal, body=text, visibility=visibility, kind=kind)
+    record_audit(
+        db,
+        principal,
+        action="case_note.add",
+        resource_type="order",
+        resource_id=order.id,
+        outcome="success",
+        details={"visibility": entry.visibility, "kind": entry.kind},
+    )
+    return {"order_number": order.order_number, "visibility": entry.visibility, "kind": entry.kind}
+
+
+def update_shipment(db, principal, args):
+    order = _order(db, principal, args.get("order_number", ""))
+    shipment = db.scalar(select(Shipment).where(Shipment.order_id == order.id))
+    if shipment is None:
+        raise ToolError("This order has no shipment.")
+    status = (args.get("status") or "").strip().lower()
+    if status not in SHIPMENT_STATUSES:
+        raise ToolError("Status must be one of: " + ", ".join(sorted(SHIPMENT_STATUSES)) + ".")
+    event = " ".join((args.get("event") or "").split())[:240]
+    shipment.status = status
+    if event:
+        shipment.last_event = event
+    if status == "delivered":
+        order.status = "delivered"
+    elif status in {"in_transit", "out_for_delivery", "delayed"} and order.status in {
+        "processing",
+        "paid",
+        "confirmed",
+    }:
+        order.status = "shipped"
+    timeline.add_entry(
+        db,
+        order,
+        principal,
+        kind="shipment",
+        visibility=CUSTOMER_VISIBLE,
+        body=f"Shipment {status.replace('_', ' ')}" + (f": {event}" if event else ""),
+    )
+    record_audit(
+        db,
+        principal,
+        action="shipment.update",
+        resource_type="shipment",
+        resource_id=shipment.id,
+        outcome="success",
+        details={"status": status},
+    )
+    db.flush()
+    return {
+        "order_number": order.order_number,
+        "shipment_status": status,
+        "order_status": order.status,
+    }
+
+
+def finance_order_view(db, principal, args):
+    order = _order(db, principal, args.get("order_number", ""))
+    invoices = db.scalars(select(Invoice).where(Invoice.order_id == order.id)).all()
+    issues = db.scalars(select(OrderIssue).where(OrderIssue.order_id == order.id)).all()
+    refund_open = [
+        i
+        for i in issues
+        if i.status == "open" and i.category in {"refund", "damaged", "missing_item", "wrong_item"}
+    ]
+    return {
+        "order_number": order.order_number,
+        "status": order.status,
+        "total": order.total,
+        "currency": order.currency,
+        "invoices": [
+            {
+                "invoice": i.invoice_number,
+                "amount": i.amount,
+                "paid": i.paid,
+                "outstanding": round(i.amount - i.paid, 2),
+                "status": i.status,
+            }
+            for i in invoices
+        ],
+        "open_issues": [
+            {"issue_id": i.id, "category": i.category} for i in issues if i.status == "open"
+        ],
+        "refund_review_needed": bool(refund_open),
+    }
+
+
+def my_memory(db, principal, args):
+    summary = personal.refresh_user_memory(db, principal.user_id).summary
+    return {"memory": summary or "Nothing remembered yet.", "scope": "private to you"}
+
+
+def forget_my_memory(db, principal, args):
+    return {"forgotten": personal.forget_user_memory(db, principal.user_id)}
+
+
+def web_search_tool(db, principal, args):
+    try:
+        return web_search(db, principal, args.get("query", ""))
+    except SearchRefused as error:
+        raise ToolError(str(error)) from None
+
+
+EXTRA: dict[str, RetailTool] = {
+    t.name: t
+    for t in [
+        RetailTool(
+            "order_timeline",
+            "Case timeline of one order (customers see only customer-safe entries).",
+            ALL,
+            ORDER_ARG,
+            order_timeline,
+        ),
+        RetailTool(
+            "add_case_note",
+            "Add a note to an order's case timeline.",
+            STAFF,
+            ORDER_ARG
+            | {
+                "note": "text",
+                "visibility": "staff (default) or customer",
+                "kind": "note|refund|call|escalation",
+            },
+            add_case_note,
+            writes=True,
+        ),
+        RetailTool(
+            "update_shipment",
+            "Set a shipment's status and latest event.",
+            frozenset({"logistics", "admin"}),
+            ORDER_ARG
+            | {
+                "status": "in_transit|delayed|out_for_delivery|delivered|returned|lost",
+                "event": "short customer-safe description",
+            },
+            update_shipment,
+            writes=True,
+        ),
+        RetailTool(
+            "finance_order_view",
+            "Invoices, payments and refund-review flag for one order.",
+            frozenset({"finance", "admin"}),
+            ORDER_ARG,
+            finance_order_view,
+        ),
+        RetailTool(
+            "my_memory", "Show your own long-term memory summary (private).", ALL, {}, my_memory
+        ),
+        RetailTool(
+            "forget_my_memory",
+            "Erase your own long-term memory summary.",
+            ALL,
+            {},
+            forget_my_memory,
+            writes=True,
+        ),
+        RetailTool(
+            "web_search",
+            "Search public web info (not company data). Staff only.",
+            SEARCH_ROLES,
+            {"query": "public topic, no customer or order data"},
+            web_search_tool,
+        ),
+    ]
+}
+
+
+def all_tools() -> dict[str, RetailTool]:
+    return retail.TOOLS | EXTRA
+
+
+_SEARCH_NAME = re.compile(
+    r"^\W*(?:web\s*search|search the web|google|look up online)\b[:\s-]*(.*)$", re.I
+)
+
+
+def tools_for(role: str) -> list[RetailTool]:
+    return [t for t in all_tools().values() if role in t.roles]
+
+
+def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    if name not in EXTRA:
+        result = retail.run_tool(db, principal, name, args)
+        if name == "report_order_issue":
+            order = retail._get_order(db, principal, args.get("order_number", ""))
+            timeline.add_entry(
+                db,
+                order,
+                principal,
+                kind="issue",
+                visibility=CUSTOMER_VISIBLE,
+                body=f"Issue opened ({result['category']}): {args.get('description', '')}"[:1000],
+            )
+        return result
+    tool = EXTRA[name]
+    if principal.role not in tool.roles:
+        raise ToolDenied(f"Your role cannot use {name}.")
+    if not isinstance(args, dict):
+        raise ToolError("Invalid tool arguments.")
+    clean = {str(k): v for k, v in args.items() if k in tool.params}
+    return scrub_object(tool.run(db, principal, clean))
+
+
+def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
+    """Rule-based tool planning for the memory tools (used when no live model is available)."""
+    low = text.lower()
+    calls: list[dict] = []
+    allowed = {t.name for t in tools_for(role)}
+    if number and re.search(r"timeline|case notes?|history of|updates? (?:on|for)", low):
+        calls.append({"name": "order_timeline", "arguments": {"order_number": number}})
+    if re.search(r"what do you remember|my memory|remember about me", low):
+        calls.append({"name": "my_memory", "arguments": {}})
+    if re.search(r"forget (?:everything|my memory|me)", low):
+        calls.append({"name": "forget_my_memory", "arguments": {}})
+    m = _SEARCH_NAME.match(text)
+    if m and "web_search" in allowed:
+        calls.append({"name": "web_search", "arguments": {"query": m.group(1).strip()}})
+    if number and role == "finance" and re.search(r"refund|invoice", low):
+        calls.append({"name": "finance_order_view", "arguments": {"order_number": number}})
+    return [c for c in calls if c["name"] in allowed]

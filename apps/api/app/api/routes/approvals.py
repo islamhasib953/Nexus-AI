@@ -41,11 +41,11 @@ def expires_at_utc(approval: Approval) -> datetime:
 def list_approvals(
     principal: Principal = Depends(require_principal), db: Session = Depends(get_db)
 ):
-    rows = db.scalars(
-        select(Approval)
-        .where(Approval.organization_id == principal.organization_id)
-        .order_by(Approval.created_at.desc())
-    ).all()
+    query = select(Approval).where(Approval.organization_id == principal.organization_id)
+    if principal.workspace != "internal":
+        # Customers only see approvals they requested; staff approvers see the queue.
+        query = query.where(Approval.requested_by == principal.user_id)
+    rows = db.scalars(query.order_by(Approval.created_at.desc())).all()
     return {
         "items": [
             {

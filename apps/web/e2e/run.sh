@@ -13,5 +13,7 @@ npx vite --port 5173 --strictPort > "$WORK/web.log" 2>&1 & WEB=$!
 trap 'kill $API $WEB 2>/dev/null' EXIT
 for i in $(seq 1 60); do curl -sf localhost:5173 >/dev/null && curl -s localhost:8000/ >/dev/null && break; sleep 1; done
 node e2e/run.mjs "$OUT"; CODE=$?
+node e2e/roles.mjs "$OUT"; CODE2=$?
+[ $CODE -ne 0 ] && exit $CODE; CODE=$CODE2
 echo "logs in $WORK"; tail -5 "$WORK/api.log"
 exit $CODE

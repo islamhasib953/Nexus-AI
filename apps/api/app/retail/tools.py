@@ -550,3 +550,13 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     clean = {str(k): v for k, v in args.items() if k in tool.params}
     result = tool.run(db, principal, clean)
     return scrub_object(result)
+
+
+from app.retail import (  # noqa: E402,F401  (registers role tools)
+    tools_admin,
+    tools_customer,
+    tools_finance,
+    tools_logistics,
+    tools_sales,
+    tools_support,
+)

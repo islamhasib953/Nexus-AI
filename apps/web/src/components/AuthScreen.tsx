@@ -1,5 +1,6 @@
 import { FormEvent, useState } from "react";
 
+import { useI18n } from "../lib/i18n";
 import { login, register, setAccessToken, Account } from "../api/client";
 
 const DEMO = [
@@ -12,6 +13,7 @@ const DEMO = [
 ];
 
 export default function AuthScreen({ onSignedIn }: { onSignedIn: (account: Account) => void }) {
+  const { t, lang, setLang } = useI18n();
   const [mode, setMode] = useState<"login" | "register">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,7 +30,7 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (account: Accou
       setAccessToken(session.access_token);
       onSignedIn(session.user);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Something went wrong.");
+      setError(reason instanceof Error ? reason.message : t("auth.wrong"));
     } finally {
       setBusy(false);
     }
@@ -36,34 +38,35 @@ export default function AuthScreen({ onSignedIn }: { onSignedIn: (account: Accou
 
   return (
     <main className="auth">
+      <button type="button" className="link auth__lang" aria-label={t("nav.languageLabel")} onClick={() => setLang(lang === "ar" ? "en" : "ar")}>{t("nav.language")}</button>
       <section className="auth__brand">
-        <div className="logo">N</div>
-        <h1>Nexus Retail</h1>
-        <p>One assistant for orders, prices, policies and daily work. It adapts to who you are: customer or team member.</p>
+        <div className="logo" aria-hidden="true">N</div>
+        <h1>{t("auth.title")}</h1>
+        <p>{t("auth.pitch")}</p>
         <ul>
-          <li>Track orders and report problems</li>
-          <li>Ask about returns, shipping and warranty</li>
-          <li>Attach your own files, kept private to you</li>
+          <li>{t("auth.p1")}</li>
+          <li>{t("auth.p2")}</li>
+          <li>{t("auth.p3")}</li>
         </ul>
       </section>
       <section className="auth__card">
         <div className="tabs" role="tablist">
-          <button role="tab" aria-selected={mode === "login"} className={mode === "login" ? "tab tab--on" : "tab"} onClick={() => setMode("login")}>Sign in</button>
-          <button role="tab" aria-selected={mode === "register"} className={mode === "register" ? "tab tab--on" : "tab"} onClick={() => setMode("register")}>Create account</button>
+          <button role="tab" aria-selected={mode === "login"} className={mode === "login" ? "tab tab--on" : "tab"} onClick={() => setMode("login")}>{t("auth.signin")}</button>
+          <button role="tab" aria-selected={mode === "register"} className={mode === "register" ? "tab tab--on" : "tab"} onClick={() => setMode("register")}>{t("auth.create")}</button>
         </div>
         <form onSubmit={submit}>
           {mode === "register" && (
-            <label>Full name<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
+            <label>{t("auth.name")}<input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" /></label>
           )}
-          <label>Email<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
-          <label>Password<input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
-          {mode === "register" && <p className="hint">At least 8 characters with upper and lower case letters and a digit. New accounts start as customers.</p>}
+          <label>{t("auth.email")}<input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" /></label>
+          <label>{t("auth.password")}<input type="password" required value={password} onChange={(e) => setPassword(e.target.value)} autoComplete={mode === "login" ? "current-password" : "new-password"} /></label>
+          {mode === "register" && <p className="hint">{t("auth.rules")}</p>}
           {error && <p className="alert" role="alert">{error}</p>}
-          <button className="btn btn--primary" disabled={busy}>{busy ? "Please wait…" : mode === "login" ? "Sign in" : "Create account"}</button>
+          <button className="btn btn--primary" disabled={busy}>{busy ? t("auth.wait") : mode === "login" ? t("auth.signin") : t("auth.create")}</button>
         </form>
         <details className="demo">
-          <summary>Demo accounts</summary>
-          <p className="hint">Password for all demo accounts: <code>Nexus#Demo2026</code></p>
+          <summary>{t("auth.demo")}</summary>
+          <p className="hint">{t("auth.demoPw")} <code dir="ltr">Nexus#Demo2026</code></p>
           <div className="demo__grid">
             {DEMO.map(([label, address]) => (
               <button key={address} type="button" className="chip" onClick={() => { setMode("login"); setEmail(address); setPassword("Nexus#Demo2026"); }}>{label}</button>
