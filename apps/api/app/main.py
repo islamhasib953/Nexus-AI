@@ -30,6 +30,7 @@ from app.core.middleware import (
     attach_request_state,
     request_id_from_request,
 )
+from app.features.router import router as features_router
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
 from app.policy.rest_actions import ApprovalRequired
@@ -132,6 +133,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(approvals_router)
     application.include_router(admin_policy_router)
     application.include_router(operations_router)
+    application.include_router(features_router)
 
     @application.exception_handler(ApprovalRequired)
     async def approval_required_handler(request: Request, exc: ApprovalRequired) -> JSONResponse:

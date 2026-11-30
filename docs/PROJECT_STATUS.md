@@ -62,3 +62,9 @@ Verified:
 - Browser E2E (Playwright, real API, mock model): run.mjs, roles.mjs, approvals.mjs all pass, screenshots reviewed.
 
 Not verified: Docker and docker-compose (no Docker in the build sandbox, so the Qdrant compose service is unbuilt).
+
+## Round 4: features-customer-staff
+- Customer: order tracking timeline, return/exchange requests (policy-gated), saved addresses and preferences, product compare.
+- Staff: sales quote pipeline, support ticket queue with SLA (P1-P4 from the handbook), logistics shipment exceptions, finance refund/invoice queue.
+- Backend `app/features/`, REST under `/api/v1/me/*`, `/products*`, `/staff/*`; every write goes through `run_tool` and has a policy entry. Migration 0016. Web `src/features/` (Desk page, EN/AR).
+- Tests: 26 backend feature tests, 13 web tests. Not tested: Docker, Postgres migration.
