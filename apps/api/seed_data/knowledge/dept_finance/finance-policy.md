@@ -3,9 +3,8 @@
 ## Refund approval limits
 - Support requests refunds. Support never approves them.
 - Up to 1,500 EGP: fast track, a finance analyst decides the same business day.
-- Over 1,500 EGP up to 15,000 EGP: finance analyst approval within 2 business days.
-- Over 15,000 EGP: finance manager approval and a written reason.
-- Over 50,000 EGP: finance manager and admin both approve.
+- Over 1,500 EGP up to 5,000 EGP: finance decides within 2 business days.
+- Over 5,000 EGP: needs finance or admin approval before it runs. Approving a pending refund above 5,000 EGP needs a second person (admin).
 - The requester can never decide their own request.
 
 ## Invoice and credit terms

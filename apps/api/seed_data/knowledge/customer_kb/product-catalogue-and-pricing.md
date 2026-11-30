@@ -24,10 +24,11 @@ Prices are in Egyptian pounds (EGP), include 14% VAT and are the current list pr
 | NX-AC-003 | Wireless Mouse | Accessories | 449 | 12 |  |
 | NX-AC-004 | 27 inch Monitor QHD | Accessories | 8,999 | 24 |  |
 | NX-AC-005 | Laptop Backpack 15.6 | Accessories | 399 | 6 |  |
+| NX-WT-001 | Chrono Smart Watch | Accessories | 1,299 | 12 |  |
 
 ## Price bands
 - Under 500 EGP: Wireless Mouse (449), Laptop Backpack 15.6 (399). No purchase confirmation is needed.
-- 500 to 5,000 EGP: chargers, keyboards, earbuds, air fryer.
+- 500 to 5,000 EGP: chargers, keyboards, earbuds, air fryer, the Chrono Smart Watch (1,299). The assistant asks you to confirm these.
 - Above 5,000 EGP: laptops, phones, TVs, large appliances, desks, chairs, monitors, printer, soundbar and the vacuum. The assistant asks you to confirm these.
 
 ## Choosing

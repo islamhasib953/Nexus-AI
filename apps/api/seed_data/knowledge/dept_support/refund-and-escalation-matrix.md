@@ -3,8 +3,8 @@
 | Situation | Action | Who decides |
 | --- | --- | --- |
 | Refund up to 1,500 EGP | request_refund, marked fast track | Finance analyst, same business day |
-| Refund over 1,500 EGP up to 15,000 EGP | request_refund with the evidence in the reason | Finance analyst, within 2 business days |
-| Refund over 15,000 EGP | request_refund with the evidence in the reason | Finance manager with a written reason, within 2 business days |
+| Refund over 1,500 EGP up to 5,000 EGP | request_refund with the evidence in the reason | Finance, within 2 business days |
+| Refund over 5,000 EGP | request_refund with the evidence in the reason | Finance or admin approval, then a second person (admin) decides, within 2 business days |
 | Cancelled order that was paid | Created automatically on cancel | Finance |
 | Carrier delay of 2 or more business days past ETA | escalate_issue to logistics | Logistics opens a carrier investigation |
 | Carrier delay of more than 5 days | escalate to logistics, tell the customer a refund or re-ship is available | Logistics, then finance |

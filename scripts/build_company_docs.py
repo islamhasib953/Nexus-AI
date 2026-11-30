@@ -31,7 +31,7 @@ ARABIC = re.compile(r"[\u0600-\u06FF]")
 FONT_DIR = Path("/usr/share/fonts/truetype/noto")
 CSS = """
 @page { size: A4; margin: 16mm; }
-body { font-family: 'Noto Sans', 'Noto Sans Arabic', sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1b1f24; }
+body { font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'clig' 0; font-family: 'Noto Sans', 'Noto Sans Arabic', sans-serif; font-size: 10.5pt; line-height: 1.45; color: #1b1f24; }
 h1 { font-size: 20pt; color: #0b3d63; border-bottom: 3px solid #0b3d63; padding-bottom: 6px; }
 h2 { font-size: 14pt; color: #0b3d63; margin-top: 18px; }
 table { border-collapse: collapse; width: 100%; margin: 8px 0; font-size: 9.5pt; page-break-inside: auto; }

@@ -5,6 +5,7 @@ import random
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -20,11 +21,13 @@ from app.persistence.models import (
     Shipment,
     User,
 )
+from app.rag.extract import extract_text
 from app.rag.service import DocumentService, workspace_for_scope
 
 ORG = "nexus-retail"
 BASE_CURRENCY = "EGP"  # Nexus Retail base currency; amounts are stored in EGP, never converted.
 KNOWLEDGE_DIR = Path(__file__).resolve().parents[2] / "seed_data" / "knowledge"
+# Manifest audience name -> stored document scope (see seed_data/knowledge/manifest.yaml).
 KNOWLEDGE_SCOPES = {
     "customer_kb": "customer_kb",
     "company_kb": "company_kb",
@@ -32,6 +35,7 @@ KNOWLEDGE_SCOPES = {
     "dept_finance": "dept:finance",
     "dept_support": "dept:support",
     "dept_logistics": "dept:logistics",
+    "admin_kb": "admin_kb",
 }
 STAFF_ACCOUNTS = [
     ("admin@nexusretail.test", "Nadia Admin", "admin"),
@@ -65,6 +69,7 @@ PRODUCTS = [
     ("NX-AC-003", "Wireless Mouse", "Accessories", 449.0, 210.0, 210),
     ("NX-AC-004", "27 inch Monitor QHD", "Accessories", 8999.0, 6700.0, 22),
     ("NX-AC-005", "Laptop Backpack 15.6", "Accessories", 399.0, 190.0, 90),
+    ("NX-WT-001", "Chrono Smart Watch", "Accessories", 1299.0, 780.0, 85),
 ]
 NAMES = [
     "Ahmed Hassan",
@@ -82,6 +87,19 @@ NAMES = [
 ]
 CITIES = ["Cairo", "Alexandria", "Giza", "Mansoura", "Tanta", "Luxor"]
 CARRIERS = ["SwiftShip", "CityRun"]
+
+
+def load_manifest() -> list[dict]:
+    """Every company document with its title, audience scope, language and version."""
+    data = yaml.safe_load((KNOWLEDGE_DIR / "manifest.yaml").read_text(encoding="utf-8"))
+    return list(data["documents"])
+
+
+def _manifest_file(entry: dict) -> tuple[str, bytes]:
+    """The PDF when it exists (read through the normal extract path), else its Markdown source."""
+    pdf = KNOWLEDGE_DIR / entry["file"]
+    path = pdf if pdf.is_file() else KNOWLEDGE_DIR / entry["source"]
+    return path.name, path.read_bytes()
 
 
 def _user(db: Session, email: str, name: str, role: str, password: str) -> User:
@@ -245,28 +263,34 @@ def seed_demo(db: Session, documents: DocumentService | None = None) -> dict[str
     counts = {"users": len(STAFF_ACCOUNTS) + len(CUSTOMER_ACCOUNTS), "documents": 0}
     if documents is not None:
         admin = db.scalar(select(User).where(User.email == STAFF_ACCOUNTS[0][0]))
-        for folder, scope in KNOWLEDGE_SCOPES.items():
-            for path in sorted((KNOWLEDGE_DIR / folder).glob("*.md")):
-                title = path.stem.replace("-", " ").title()
-                exists = db.scalar(
-                    select(Document.id).where(
-                        Document.scope == scope,
-                        Document.title == title,
-                        Document.deleted_at.is_(None),
-                    )
+        for entry in load_manifest():
+            scope = KNOWLEDGE_SCOPES[entry["scope"]]
+            exists = db.scalar(
+                select(Document.id).where(
+                    Document.scope == scope,
+                    Document.title == entry["title"],
+                    Document.deleted_at.is_(None),
                 )
-                if exists:
-                    continue
-                documents.ingest(
-                    db,
-                    organization_id=ORG,
-                    owner_id=admin.id,
-                    workspace=workspace_for_scope(scope),
-                    scope=scope,
-                    title=title,
-                    content=path.read_text(encoding="utf-8"),
-                    source_type="seed",
-                )
-                counts["documents"] += 1
+            )
+            if exists:
+                continue
+            filename, data = _manifest_file(entry)
+            documents.ingest(
+                db,
+                organization_id=ORG,
+                owner_id=admin.id,
+                workspace=workspace_for_scope(scope),
+                scope=scope,
+                title=entry["title"],
+                content=extract_text(filename, data),
+                source_type="seed",
+                source_uri=f"seed_data/knowledge/{entry['file']}",
+                metadata_value={
+                    "language": entry["language"],
+                    "version": str(entry["version"]),
+                    "filename": filename,
+                },
+            )
+            counts["documents"] += 1
     db.commit()
     return counts

@@ -2,7 +2,7 @@
 
 ## Discounts
 - Quote discount caps enforced by the system: standard customers 10%, premium 15%, business 20%.
-- Anything above the cap needs an approval request (finance analyst or admin, within 24 hours). Above 25% a finance manager and admin approve. See the Finance Approval Matrix for staff with access.
+- Any discount above 15% needs an admin approval request (request_discount_approval), so a business-segment quote between 15% and 20% is approved by admin before you promise it. See the Finance Approval Matrix for staff with access.
 - Corporate accounts with 20 or more units are quoted as business customers.
 
 ## Lead handling
