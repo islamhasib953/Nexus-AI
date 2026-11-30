@@ -60,7 +60,7 @@ function Orders() {
   if (!orders.data) return <Loading error={orders.error} retry={() => void orders.reload()} />;
   return (
     <div className="deskgrid">
-      {orders.data.orders.length === 0 && <p className="muted">{ft("o.empty")}</p>}
+      {orders.data.orders.length === 0 && <p className="muted empty-note">{ft("o.empty")}</p>}
       {orders.data.orders.map((o) => (
         <article key={o.order_number} className="deskcard">
           <header><div><h3>{o.order_number}</h3><p className="muted small">{ft("o.placed", { date: when(o.placed_at, lang) })} · <span dir="ltr">{cash(o.total, o.currency)}</span></p></div><Stamp status={o.status} /></header>
@@ -100,7 +100,7 @@ function Addresses() {
   const field = (key: keyof typeof EMPTY, label: FKey, required = false) => <label>{ft(label)}<input dir="auto" required={required} value={String(draft[key])} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} /></label>;
   return (
     <div className="deskgrid">
-      {list.data.addresses.length === 0 && <p className="muted">{ft("a.empty")}</p>}
+      {list.data.addresses.length === 0 && <p className="muted empty-note">{ft("a.empty")}</p>}
       {list.data.addresses.map((a) => (
         <article key={a.id} className="deskcard">
           <header><h3 dir="auto">{a.label}</h3>{a.is_default && <span className="stamp stamp--ok">{ft("a.default")}</span>}</header>

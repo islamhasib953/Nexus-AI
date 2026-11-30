@@ -133,7 +133,7 @@ function Users({ selfId }: { selfId: string }) {
         <select aria-label={t("us.allStatus")} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}><option value="">{t("us.allStatus")}</option><option value="active">{t("us.active")}</option><option value="inactive">{t("us.inactive")}</option></select>
         <span className="muted small">{t("us.total", { n: shown.length })}{users.some((u) => !u.is_active) ? ` · ${t("us.inactiveN", { n: users.filter((u) => !u.is_active).length })}` : ""}</span>
       </div>
-      {!loading && shown.length === 0 && <p className="muted" role="status">{t("us.noMatch")}</p>}
+      {!loading && shown.length === 0 && <p className="muted empty-note" role="status">{t("us.noMatch")}</p>}
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th /></tr></thead>
         <tbody>
@@ -229,7 +229,7 @@ function Knowledge() {
         {editing && <p className="hint">Editing "{editing.title}". Saving creates a new version and re-indexes it; the audience stays {label(editing.scope)}.</p>}
       </form>
       {loading && <p className="muted" role="status">Loading knowledge…</p>}
-      {!loading && docs.length === 0 && <p className="muted">No documents yet.</p>}
+      {!loading && docs.length === 0 && <p className="muted empty-note">No documents yet.</p>}
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Document</th><th>Audience</th><th>Version</th><th /></tr></thead>
         <tbody>
@@ -271,7 +271,7 @@ function AuditLog() {
         <button className="btn btn--ghost">Apply</button>
       </form>
       {loading && <p className="muted" role="status">Loading audit log…</p>}
-      {!loading && entries.length === 0 && <p className="muted">No audit entries yet.</p>}
+      {!loading && entries.length === 0 && <p className="muted empty-note">No audit entries yet.</p>}
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Time</th><th>Action</th><th>Resource</th><th>Outcome</th><th>Details</th></tr></thead>
         <tbody>

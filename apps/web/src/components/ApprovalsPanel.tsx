@@ -69,7 +69,7 @@ export default function ApprovalsPanel({ staff }: { staff: boolean }) {
       <div className="panel">
         {loading && <p className="muted" role="status">{t("ap.loading")}</p>}
         {error && <p className="alert" role="alert">{t("ap.loadFailed")}</p>}
-        {!loading && !error && open.length === 0 && <p className="muted" role="status">{t("ap.empty")}</p>}
+        {!loading && !error && open.length === 0 && <p className="muted empty-note" role="status">{t("ap.empty")}</p>}
         {open.length > 0 && (
           <div className="table-wrap"><table className="table">
             <thead><tr><th>{t("ap.action")}</th><th className="num">{t("ap.amount")}</th><th>{t("ap.requestedBy")}</th><th>{t("ap.status")}</th><th /></tr></thead>
