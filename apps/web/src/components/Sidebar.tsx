@@ -4,7 +4,7 @@ import { Account, Conversation } from "../api/client";
 import { useI18n } from "../lib/i18n";
 import { roleProfile } from "../lib/roles";
 
-export type Page = "chat" | "admin";
+export type Page = "chat" | "admin" | "approvals";
 
 export default function Sidebar({ account, items, loading = false, activeId, page, onPage, onSelect, onNew, onRename, onDelete, onSignOut }: {
   account: Account; items: Conversation[]; loading?: boolean; activeId: string; page: Page; onPage: (p: Page) => void;
@@ -22,10 +22,11 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
     <aside className="side" id="sidebar" aria-label="Sidebar">
       <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div></div>
       <button className="btn btn--primary btn--block" onClick={() => { onPage("chat"); void onNew(); }}>{t("nav.newChat")}</button>
-      {account.role === "admin" && (
+      {(account.role === "admin" || account.workspace === "internal") && (
         <nav className="side__nav" aria-label="Sections">
           <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>{t("nav.chat")}</button>
-          <button aria-current={page === "admin" ? "page" : undefined} className={page === "admin" ? "nav nav--on" : "nav"} onClick={() => onPage("admin")}>{t("nav.admin")}</button>
+          <button aria-current={page === "approvals" ? "page" : undefined} className={page === "approvals" ? "nav nav--on" : "nav"} onClick={() => onPage("approvals")}>{t("nav.approvals")}</button>
+          {account.role === "admin" && <button aria-current={page === "admin" ? "page" : undefined} className={page === "admin" ? "nav nav--on" : "nav"} onClick={() => onPage("admin")}>{t("nav.admin")}</button>}
         </nav>
       )}
       <p className="side__label">{t("nav.conversations")}</p>

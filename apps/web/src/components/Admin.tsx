@@ -1,8 +1,10 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
+import PolicyEditor from "./PolicyEditor";
+import { useI18n } from "../lib/i18n";
 import { adminAddKnowledge, adminDeleteKnowledge, adminListKnowledge, adminListUsers, adminSetRole, adminUploadKnowledge, AdminUser, AUDIENCES, getOperationsOverview, KnowledgeDoc, OperationsOverview, ROLES } from "../api/client";
 
-type Tab = "users" | "knowledge" | "audit" | "usage" | "health";
+type Tab = "users" | "knowledge" | "audit" | "usage" | "health" | "policy";
 
 type AuditEntry = { id: string; created_at: string; actor_id: string; action: string; resource_type: string; resource_id: string | null; outcome: string; details: Record<string, unknown> };
 type KnowledgeDetail = KnowledgeDoc & { content: string };
@@ -55,6 +57,7 @@ const reindexKnowledgeDoc = (id: string) =>
 const err = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 export default function Admin({ selfId }: { selfId: string }) {
+  const { t: tr } = useI18n();
   const [tab, setTab] = useState<Tab>("users");
   const tabs: { id: Tab; label: string }[] = [
     { id: "users", label: "Users & roles" },
@@ -62,6 +65,7 @@ export default function Admin({ selfId }: { selfId: string }) {
     { id: "audit", label: "Audit log" },
     { id: "usage", label: "Usage & cost" },
     { id: "health", label: "Service health" },
+    { id: "policy", label: tr("pol.tab") },
   ];
   return (
     <section className="admin">
@@ -76,6 +80,7 @@ export default function Admin({ selfId }: { selfId: string }) {
       {tab === "audit" && <AuditLog />}
       {tab === "usage" && <Usage />}
       {tab === "health" && <Health />}
+      {tab === "policy" && <PolicyEditor />}
     </section>
   );
 }
