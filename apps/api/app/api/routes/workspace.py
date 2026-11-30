@@ -17,7 +17,14 @@ from app.llm.models import BudgetExceededError, ProviderUnavailableError
 from app.llm.router import ModelRouter
 from app.persistence.checkpoints import PostgresCheckpointStore
 from app.persistence.database import Database
-from app.persistence.models import AgentCheckpoint, AgentExecutionMetric, Conversation, Message, Run, RunEvent
+from app.persistence.models import (
+    AgentCheckpoint,
+    AgentExecutionMetric,
+    Conversation,
+    Message,
+    Run,
+    RunEvent,
+)
 from app.persistence.runs import transition_run
 from app.security.audit import record_audit
 from app.security.guard import scan
@@ -263,8 +270,15 @@ def rename_conversation(
 ) -> dict[str, object]:
     conversation = require_owned_conversation(conversation_id, principal, db)
     conversation.title = scan(body.title.strip()).text or conversation.title
-    record_audit(db, principal, action="conversation.renamed", resource_type="conversation",
-                 resource_id=conversation.id, outcome="success", details={})
+    record_audit(
+        db,
+        principal,
+        action="conversation.renamed",
+        resource_type="conversation",
+        resource_id=conversation.id,
+        outcome="success",
+        details={},
+    )
     db.commit()
     db.refresh(conversation)
     return conversation_payload(conversation)
@@ -284,8 +298,15 @@ def delete_conversation(
     db.execute(delete(Message).where(Message.conversation_id == conversation.id))
     db.execute(delete(Run).where(Run.conversation_id == conversation.id))
     db.delete(conversation)
-    record_audit(db, principal, action="conversation.deleted", resource_type="conversation",
-                 resource_id=conversation_id, outcome="success", details={})
+    record_audit(
+        db,
+        principal,
+        action="conversation.deleted",
+        resource_type="conversation",
+        resource_id=conversation_id,
+        outcome="success",
+        details={},
+    )
     db.commit()
 
 

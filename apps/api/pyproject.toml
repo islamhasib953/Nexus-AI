@@ -46,6 +46,12 @@ src = ["app", "tests"]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
 
+[tool.ruff.lint.per-file-ignores]
+# prompt and user-facing message text (incl. Arabic) is kept on single lines
+"app/agents/pipeline.py" = ["E501"]
+"app/retail/*.py" = ["E501"]
+"tests/**" = ["E501"]
+
 [tool.ruff.format]
 quote-style = "double"
 indent-style = "space"

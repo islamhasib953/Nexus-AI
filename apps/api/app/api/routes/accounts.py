@@ -1,4 +1,3 @@
-import re
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -151,10 +150,13 @@ def change_role(
     previous = user.role
     user.role = body.role
     record_audit(
-        db, admin, action="user.role_changed", resource_type="user", resource_id=user.id,
-        outcome="success", details={"from": previous, "to": body.role},
+        db,
+        admin,
+        action="user.role_changed",
+        resource_type="user",
+        resource_id=user.id,
+        outcome="success",
+        details={"from": previous, "to": body.role},
     )
     db.commit()
     return user_payload(user)
-
-

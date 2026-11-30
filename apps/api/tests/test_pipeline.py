@@ -2,7 +2,6 @@ from pathlib import Path
 
 from app.core.config import Settings
 from app.main import create_app
-from app.persistence.models import User
 from app.retail.seed import seed_demo
 from fastapi.testclient import TestClient
 
@@ -11,7 +10,9 @@ PW = "Nexus#Demo2026"
 
 def make_client(tmp_path: Path) -> TestClient:
     settings = Settings(
-        database_url=f"sqlite:///{tmp_path / 'p.db'}", identity_provider="local", chat_engine="pipeline"
+        database_url=f"sqlite:///{tmp_path / 'p.db'}",
+        identity_provider="local",
+        chat_engine="pipeline",
     )
     client = TestClient(create_app(settings))
     client.__enter__()
@@ -29,7 +30,9 @@ def login(client, email):
 def ask(client, headers, text, conversation=None):
     if conversation is None:
         conversation = client.post("/api/v1/conversations", json={}, headers=headers).json()["id"]
-    run = client.post(f"/api/v1/conversations/{conversation}/runs", json={"content": text}, headers=headers).json()
+    run = client.post(
+        f"/api/v1/conversations/{conversation}/runs", json={"content": text}, headers=headers
+    ).json()
     stream = client.get(run["events_url"], headers=headers)
     assert "run_completed" in stream.text, stream.text
     conv = client.get(f"/api/v1/conversations/{conversation}", headers=headers).json()
@@ -102,7 +105,7 @@ def test_order_problem_is_recorded_and_memory_is_kept(tmp_path):
     own = first_order(client, "ana.customer@example.test")
     answer, _, conv = ask(client, ana, f"My order {own} arrived damaged")
     assert "opened issue" in answer
-    from app.agents.contracts import AgentRequest  # history is loaded from the conversation
+
     assert client.get(f"/api/v1/conversations/{conv}", headers=ana).json()["messages"]
 
 
@@ -113,7 +116,10 @@ def test_rename_and_delete_conversation(tmp_path):
     _, _, conv = ask(client, ana, "hello")
     r = client.patch(f"/api/v1/conversations/{conv}", json={"title": "Warranty chat"}, headers=ana)
     assert r.json()["title"] == "Warranty chat"
-    assert client.patch(f"/api/v1/conversations/{conv}", json={"title": "x"}, headers=omar).status_code == 404
+    assert (
+        client.patch(f"/api/v1/conversations/{conv}", json={"title": "x"}, headers=omar).status_code
+        == 404
+    )
     assert client.delete(f"/api/v1/conversations/{conv}", headers=omar).status_code == 404
     assert client.delete(f"/api/v1/conversations/{conv}", headers=ana).status_code == 204
     assert client.get(f"/api/v1/conversations/{conv}", headers=ana).status_code == 404
@@ -123,12 +129,25 @@ def test_uploaded_file_answers_only_for_owner(tmp_path):
     client = make_client(tmp_path)
     ana = login(client, "ana.customer@example.test")
     omar = login(client, "omar.customer@example.test")
-    up = client.post("/api/v1/knowledge/upload", headers=ana,
-                     files={"file": ("my-notes.txt", b"My delivery gate code note: leave parcel with neighbour Hoda in flat 12.", "text/plain")})
+    up = client.post(
+        "/api/v1/knowledge/upload",
+        headers=ana,
+        files={
+            "file": (
+                "my-notes.txt",
+                b"My delivery gate code note: leave parcel with neighbour Hoda in flat 12.",
+                "text/plain",
+            )
+        },
+    )
     assert up.status_code == 201
-    a, _, _ = ask(client, ana, "In my uploaded file, who should the parcel be left with? neighbour flat")
+    a, _, _ = ask(
+        client, ana, "In my uploaded file, who should the parcel be left with? neighbour flat"
+    )
     assert "Hoda" in a
-    o, _, _ = ask(client, omar, "In my uploaded file, who should the parcel be left with? neighbour flat")
+    o, _, _ = ask(
+        client, omar, "In my uploaded file, who should the parcel be left with? neighbour flat"
+    )
     assert "Hoda" not in o
 
 
@@ -137,9 +156,15 @@ def test_calculation_and_unknown_role_tools_denied(tmp_path):
     ana = login(client, "ana.customer@example.test")
     a, _, _ = ask(client, ana, "calculate 6 * 7")
     assert "42" in a
-    from app.retail.tools import ToolDenied, run_tool
-    from app.core.auth import Principal
     import pytest
+    from app.core.auth import Principal
+    from app.retail.tools import ToolDenied, run_tool
+
     with client.app.state.database.session_factory() as db:
         with pytest.raises(ToolDenied):
-            run_tool(db, Principal("x", "nexus-retail", "customer", "customer"), "customer_balance", {"customer": "a"})
+            run_tool(
+                db,
+                Principal("x", "nexus-retail", "customer", "customer"),
+                "customer_balance",
+                {"customer": "a"},
+            )

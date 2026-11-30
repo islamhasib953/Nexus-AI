@@ -55,7 +55,9 @@ def doc_payload(item: Document) -> dict[str, object]:
     }
 
 
-def _ingest(db, service, principal, *, scope, title, content, source_type, source_uri=None, meta=None):
+def _ingest(
+    db, service, principal, *, scope, title, content, source_type, source_uri=None, meta=None
+):
     document = service.ingest(
         db,
         organization_id=principal.organization_id,
@@ -79,7 +81,11 @@ def _ingest(db, service, principal, *, scope, title, content, source_type, sourc
     )
     db.commit()
     redacted = len(find_secrets(content))
-    return {**doc_payload(document), "content_hash": document.content_hash, "secrets_redacted": redacted}
+    return {
+        **doc_payload(document),
+        "content_hash": document.content_hash,
+        "secrets_redacted": redacted,
+    }
 
 
 @router.post("/documents", status_code=201)
@@ -91,8 +97,14 @@ def ingest_document(
 ):
     """Private document: retrievable only by the uploading user, whatever their role."""
     return _ingest(
-        db, service, principal, scope=f"private:{principal.user_id}", title=body.title,
-        content=body.content, source_type=body.source_type, source_uri=body.source_uri,
+        db,
+        service,
+        principal,
+        scope=f"private:{principal.user_id}",
+        title=body.title,
+        content=body.content,
+        source_type=body.source_type,
+        source_uri=body.source_uri,
         meta=body.metadata,
     )
 
@@ -113,8 +125,13 @@ async def upload_private_file(
     if not text.strip():
         raise HTTPException(status_code=422, detail="The file has no readable text.")
     return _ingest(
-        db, service, principal, scope=f"private:{principal.user_id}",
-        title=(file.filename or "upload")[:240], content=text, source_type="chat_upload",
+        db,
+        service,
+        principal,
+        scope=f"private:{principal.user_id}",
+        title=(file.filename or "upload")[:240],
+        content=text,
+        source_type="chat_upload",
         meta={"conversation_id": conversation_id, "filename": file.filename},
     )
 
@@ -172,8 +189,12 @@ def delete_document(
         allow_shared=False,
     )
     record_audit(
-        db, principal, action="document.delete", resource_type="document",
-        resource_id=document_id, outcome="success" if ok else "not_found",
+        db,
+        principal,
+        action="document.delete",
+        resource_type="document",
+        resource_id=document_id,
+        outcome="success" if ok else "not_found",
     )
     db.commit()
     if not ok:
@@ -184,9 +205,7 @@ def delete_document(
 
 
 @admin_router.get("")
-def admin_list(
-    admin: Principal = Depends(require_admin), db: Session = Depends(get_db)
-):
+def admin_list(admin: Principal = Depends(require_admin), db: Session = Depends(get_db)):
     documents = db.scalars(
         select(Document)
         .where(
@@ -210,8 +229,15 @@ def admin_add_text(
     if not is_valid_shared_scope(body.scope):
         raise HTTPException(status_code=422, detail="Unknown knowledge audience.")
     return _ingest(
-        db, service, admin, scope=body.scope, title=body.title, content=body.content,
-        source_type="admin_text", source_uri=body.source_uri, meta=body.metadata,
+        db,
+        service,
+        admin,
+        scope=body.scope,
+        title=body.title,
+        content=body.content,
+        source_type="admin_text",
+        source_uri=body.source_uri,
+        meta=body.metadata,
     )
 
 
@@ -233,8 +259,14 @@ async def admin_upload(
     if not text.strip():
         raise HTTPException(status_code=422, detail="The file has no readable text.")
     return _ingest(
-        db, service, admin, scope=scope, title=(file.filename or "upload")[:240],
-        content=text, source_type="admin_upload", meta={"filename": file.filename},
+        db,
+        service,
+        admin,
+        scope=scope,
+        title=(file.filename or "upload")[:240],
+        content=text,
+        source_type="admin_upload",
+        meta={"filename": file.filename},
     )
 
 
@@ -246,12 +278,19 @@ def admin_delete(
     db: Session = Depends(get_db),
 ):
     ok = service.delete(
-        db, document_id=document_id, organization_id=admin.organization_id,
-        owner_id=admin.user_id, allow_shared=True,
+        db,
+        document_id=document_id,
+        organization_id=admin.organization_id,
+        owner_id=admin.user_id,
+        allow_shared=True,
     )
     record_audit(
-        db, admin, action="document.delete", resource_type="document",
-        resource_id=document_id, outcome="success" if ok else "not_found",
+        db,
+        admin,
+        action="document.delete",
+        resource_type="document",
+        resource_id=document_id,
+        outcome="success" if ok else "not_found",
     )
     db.commit()
     if not ok:
