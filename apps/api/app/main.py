@@ -20,6 +20,7 @@ from app.api.routes.knowledge import admin_router as knowledge_admin_router
 from app.api.routes.knowledge import router as knowledge_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tools import router as tools_router
+from app.api.routes.trace import router as trace_router
 from app.api.routes.workspace import router as workspace_router
 from app.api.schemas import ErrorDetail, ErrorEnvelope
 from app.core.auth import OIDCAuthenticator
@@ -125,6 +126,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(a2a_router)
     application.include_router(contract_router)
     application.include_router(workspace_router)
+    application.include_router(trace_router)
     application.include_router(accounts_router)
     application.include_router(knowledge_router)
     application.include_router(knowledge_admin_router)
