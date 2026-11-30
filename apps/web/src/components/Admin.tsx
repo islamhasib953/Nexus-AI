@@ -116,7 +116,7 @@ function Health() {
         <Metric label="Runs" value={String(s.runs_total)} meta={`${(s.run_error_rate * 100).toFixed(1)}% errors`} />
         <Metric label="Tool calls" value={String(s.tool_calls_total)} meta={`${(s.tool_failure_rate * 100).toFixed(1)}% failed`} />
         <Metric label="Indexed chunks" value={String(s.documents_indexed_chunks)} meta="knowledge" />
-        <Metric label="Model cost" value={`$${overview.cost.estimated_usd}`} meta="free models only" />
+        <Metric label="Model cost" value={`$${Number(overview.cost.estimated_usd).toFixed(4)}`} meta="free models only" />
       </div>
       <h3>Model providers</h3>
       <div className="providers">

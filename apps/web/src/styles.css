@@ -41,7 +41,7 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:4px}
 .convs{list-style:none;margin:0;padding:0;overflow:auto;flex:1}
 .conv{display:flex;align-items:center;border-radius:8px;padding:2px 4px}.conv:hover{background:var(--canvas)}.conv--on{background:var(--soft)}
 .conv__title{flex:1;text-align:start;background:none;border:0;padding:7px 6px;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.conv__actions{display:none}.conv:hover .conv__actions,.conv:focus-within .conv__actions{display:flex}
+.conv__actions{display:flex;opacity:0}.conv:hover .conv__actions,.conv:focus-within .conv__actions,.conv--on .conv__actions{opacity:1}
 .icon{background:none;border:0;cursor:pointer;padding:4px}
 .side__foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--border);padding-top:10px}
 .main{min-width:0;min-height:0;display:flex;flex-direction:column}
@@ -87,3 +87,8 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:4px}
 .kb-form{max-width:none}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+.chat__head p,.admin .chat__head p{margin:2px 0 0}
+.tab{white-space:nowrap}
+.table select{min-width:150px}
+.table td,.table th{vertical-align:middle}
+@media(max-width:800px){.table th,.table td{padding:8px}.table td{white-space:nowrap}}
