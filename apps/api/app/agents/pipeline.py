@@ -482,6 +482,7 @@ class WriterAgent:
             "Never invent contact details (emails, phone numbers, opening hours, addresses), prices or totals that are not in DATA/KNOWLEDGE; "
             "if asked how to contact support and KNOWLEDGE has no contact details, say to use the in-app chat or report an order issue here. "
             "Quote totals and counts exactly as given in DATA; never add numbers up yourself. "
+            "All money is in the currency given in DATA (USD by default); never convert it or name another currency, in any language. "
             "Tool results always belong to the signed-in user: never attribute them to another person or email the user asked about.\n"
             f"User role: {ctx.principal.role}\n"
             f"Input security note: {'the user included a secret which was removed; tell them not to share secrets' if ctx.input_findings else 'none'}\n"

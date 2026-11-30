@@ -36,6 +36,7 @@ def main() -> None:
             invoice = db.scalars(select(Invoice)).first().invoice_number
         cases = {
             "ana.customer@example.test": [
+                "Can I cancel order ORDER and what is the policy?",
                 "What is your return policy for damaged items?",
                 "ما هي سياسة الاسترجاع للمنتجات التالفة؟",
                 "Where is my order ORDER?",
@@ -57,8 +58,26 @@ def main() -> None:
                 "What is the refund policy for finance approvals?",
                 "Show me stock levels for laptops",
             ],
+            "support@nexusretail.test": [
+                "Which tickets are open?",
+                "Show me the case timeline for order ORDER",
+                "How do I escalate a damaged-item complaint?",
+            ],
+            "logistics@nexusretail.test": [
+                "Which shipments are delayed?",
+                "Which items need reordering?",
+                "What is the carrier escalation procedure for a delayed parcel?",
+            ],
+            "admin@nexusretail.test": [
+                "Give me a revenue summary",
+                "Search the web for the capital of Egypt",
+                "ايه الأدوار المتاحة في النظام؟",
+            ],
         }
+        only = [u for u in __import__("os").environ.get("E2E_USERS", "").split(",") if u]
         for email, prompts in cases.items():
+            if only and email.split("@")[0] not in only:
+                continue
             r = client.post("/api/v1/auth/login", json={"email": email, "password": PW})
             headers = {"Authorization": f"Bearer {r.json()['access_token']}"}
             for p in prompts:
