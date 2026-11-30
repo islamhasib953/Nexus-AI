@@ -225,8 +225,14 @@ def list_invoices(db, principal, args):
     stmt = select(Invoice, Customer).join(Customer, Customer.id == Invoice.customer_id)
     if args.get("status"):
         stmt = stmt.where(Invoice.status == args["status"])
+    totals = db.execute(select(func.count(), func.coalesce(func.sum(Invoice.amount), 0.0),
+                               func.coalesce(func.sum(Invoice.paid), 0.0))
+                        .where(*([Invoice.status == args["status"]] if args.get("status") else []))).one()
     rows = db.execute(stmt.order_by(Invoice.due_at).limit(20)).all()
-    return {"invoices": [{"invoice": i.invoice_number, "customer": c.full_name, "amount": i.amount,
+    return {"count": totals[0], "total_invoiced": round(totals[1], 2),
+            "total_outstanding": round(totals[1] - totals[2], 2),
+            "note": "Totals cover ALL matching invoices; the list shows at most 20. Quote totals, never add them up.",
+            "invoices": [{"invoice": i.invoice_number, "customer": c.full_name, "amount": i.amount,
                           "outstanding": round(i.amount - i.paid, 2), "status": i.status} for i, c in rows]}
 
 
@@ -237,6 +243,16 @@ def revenue_summary(db, principal, args):
     by_status = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
     return {"orders_value": round(total, 2), "invoiced": round(billed, 2), "collected": round(paid, 2),
             "outstanding": round(billed - paid, 2), "orders_by_status": by_status}
+
+
+def sales_summary(db, principal, args):
+    by_status = dict(db.execute(select(Order.status, func.count()).group_by(Order.status)).all())
+    top = db.execute(select(Product.name, Product.sku, func.sum(OrderItem.quantity).label("units"))
+                     .join(OrderItem, OrderItem.product_id == Product.id)
+                     .join(Order, Order.id == OrderItem.order_id).where(Order.status != "cancelled")
+                     .group_by(Product.id).order_by(func.sum(OrderItem.quantity).desc()).limit(5)).all()
+    return {"orders_by_status": by_status,
+            "top_products_by_units": [{"name": n, "sku": k, "units": int(u)} for n, k, u in top]}
 
 
 def list_open_issues(db, principal, args):
@@ -305,6 +321,8 @@ TOOLS: dict[str, RetailTool] = {t.name: t for t in [
                {"status": "optional"}, list_invoices),
     RetailTool("revenue_summary", "Company totals: order value, invoiced, collected, outstanding.", frozenset({"finance"}),
                {}, revenue_summary),
+    RetailTool("sales_summary", "Orders by status and best-selling products (units).", frozenset({"sales", "admin"}),
+               {}, sales_summary),
     RetailTool("list_open_issues", "Open customer order issues.", frozenset({"support", "logistics"}), {}, list_open_issues),
     RetailTool("shipments_overview", "Shipments and carrier status.", frozenset({"logistics", "support"}),
                {"status": "optional"}, shipments_overview),
