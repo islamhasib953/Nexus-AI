@@ -2,7 +2,7 @@
 
 1. processing: we received your order and are preparing it. You can cancel for free and change the address.
 2. shipped: the parcel left our warehouse with a carrier (SwiftShip or CityRun). You have a tracking number. Cancelling is no longer possible; use returns after delivery.
-3. delivered: the carrier delivered it. The 30-day return window starts on the delivery date and the 12-month warranty starts too.
+3. delivered: the carrier delivered it. The 30-day return window starts on the delivery date and the product warranty (6 to 24 months, see Warranty Policy) starts too.
 4. returned: we received your returned parcel. Inspection takes up to 2 business days, then the refund is requested.
 5. cancelled: the order was cancelled. Paid amounts are refunded to the original payment method.
 

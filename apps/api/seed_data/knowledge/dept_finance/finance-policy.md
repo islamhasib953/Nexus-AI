@@ -1,17 +1,20 @@
 # Finance Department Policy
 
 ## Refund approval limits
-- Refunds up to 100 USD: support agents may approve.
-- 100 to 1,000 USD: finance analyst approval.
-- Above 1,000 USD: finance manager approval and a written reason.
+- Support requests refunds. Support never approves them.
+- Up to 1,500 EGP: fast track, a finance analyst decides the same business day.
+- Over 1,500 EGP up to 15,000 EGP: finance analyst approval within 2 business days.
+- Over 15,000 EGP: finance manager approval and a written reason.
+- Over 50,000 EGP: finance manager and admin both approve.
+- The requester can never decide their own request.
 
 ## Invoice and credit terms
-- Standard customers pay at checkout. Business customers have net-30 terms.
+- Consumers pay at checkout. Business customers have net-30 terms.
 - An invoice more than 30 days overdue triggers a reminder; more than 60 days triggers an account hold on new credit orders.
-- Credit limit for new business accounts: 5,000 USD, reviewed after 6 months.
+- Credit limit for new business accounts: 150,000 EGP, reviewed after 6 months.
 
 ## Pricing
-Finance owns list prices and product cost. Margin target is 22% on average. Price changes need finance sign-off and are effective at the next business day.
+Finance owns list prices and product cost. The margin target is 22% on average. Price changes need finance sign-off and take effect the next business day. All amounts are in EGP including 14% VAT; the system never converts currency.
 
 ## Month end
-Close of books on the 3rd business day. Reconcile payments against invoices weekly.
+See Month-End Procedures.

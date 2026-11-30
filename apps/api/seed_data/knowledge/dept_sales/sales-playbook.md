@@ -1,16 +1,19 @@
 # Sales Department Playbook
 
 ## Discounts
-- Sales representatives may approve up to 10% discount on list price for single orders.
-- 10% to 15% requires the sales manager. Above 15% requires finance approval.
-- Corporate accounts with 20 or more units receive a volume discount of 12% automatically.
+- Quote discount caps enforced by the system: standard customers 10%, premium 15%, business 20%.
+- Anything above the cap needs an approval request (finance analyst or admin, within 24 hours). Above 25% a finance manager and admin approve. See the Finance Approval Matrix for staff with access.
+- Corporate accounts with 20 or more units are quoted as business customers.
 
 ## Lead handling
 - Respond to every new business lead within 4 working hours.
 - Qualify by budget, quantity and delivery date. Record the result in the CRM note on the customer.
 
 ## Customer segments
-Segments: standard, premium (annual spend above 5,000 USD) and business. Premium customers get priority allocation of limited stock and free express shipping.
+Segments: standard, premium (12-month spend of 60,000 EGP or more) and business. Premium customers get priority allocation of limited stock and free standard delivery in zones 1 to 3.
+
+## Price reference
+Use the Product Catalogue for list prices in EGP. For example NX-LT-001 AeroBook 14 is 28,999 EGP and NX-PH-001 Orbit S5 is 17,499 EGP.
 
 ## Order follow-up
-Sales may view orders and customer contact data for follow-up, upsell and quote preparation. Sales does not see payment balances or invoice amounts owed; refer those questions to Finance.
+Sales may view orders and customer contact data for follow-up, upsell and quote preparation. Sales does not see payment balances, invoice amounts owed or product cost; refer those questions to Finance.
