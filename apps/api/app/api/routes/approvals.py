@@ -43,7 +43,7 @@ def view(row: Approval, principal: Principal) -> dict:
         "id": row.id,
         "action_type": row.action_type,
         "status": row.status,
-        "expires_at": row.expires_at.isoformat(),
+        "expires_at": expires_at_utc(row).isoformat(),
         "requested_by": row.requested_by,
         "mine": row.requested_by == principal.user_id,
     }

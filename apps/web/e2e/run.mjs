@@ -130,11 +130,9 @@ for (const [name, email, q] of [["sales", "sales@nexusretail.test", "Show me the
   await page.screenshot({ path: `${out}/40-admin-users.png` });
   const sel = page.getByLabel("Role for ana.customer@example.test");
   await sel.selectOption("support");
-  await page.getByText("ana.customer@example.test is now support.").waitFor();
-  check("admin role change", true);
-  await sel.selectOption("customer");
-  await page.getByText("ana.customer@example.test is now customer.").waitFor();
-  check("admin role revert", true);
+  await page.locator(".notice--pending").waitFor();
+  await page.screenshot({ path: `${out}/40b-admin-role-pending.png` });
+  check("admin role change is gated: pending-approval notice, role unchanged", (await sel.inputValue()) === "customer" && !(await page.getByText(/is now support/).count()));
   check("admin cannot edit own role", await page.getByLabel("Role for admin@nexusretail.test").isDisabled());
   await page.getByRole("tab", { name: "Knowledge" }).click();
   await page.getByLabel("Title").fill("سياسة الإرجاع التجريبية");
@@ -144,8 +142,8 @@ for (const [name, email, q] of [["sales", "sales@nexusretail.test", "Show me the
   await page.screenshot({ path: `${out}/41-admin-knowledge.png` });
   check("admin knowledge add", true);
   await page.getByLabel("Delete سياسة الإرجاع التجريبية").click();
-  await page.waitForTimeout(700);
-  check("admin knowledge delete", (await page.locator("td", { hasText: "سياسة الإرجاع التجريبية" }).count()) === 0);
+  await page.locator(".notice--pending").waitFor();
+  check("admin knowledge delete is gated: pending notice, document still listed", (await page.locator("td", { hasText: "سياسة الإرجاع التجريبية" }).count()) === 1);
   await page.getByRole("tab", { name: "Service health" }).click();
   await page.getByText("Model providers").waitFor();
   await page.screenshot({ path: `${out}/42-admin-health.png` });
