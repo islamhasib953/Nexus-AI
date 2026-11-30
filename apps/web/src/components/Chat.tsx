@@ -1,16 +1,18 @@
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { Account, cancelRun, Citation, ConversationDetail, createRun, deleteMyFile, KnowledgeDoc, listMyFiles, streamRun, ToolResult, uploadMyFile } from "../api/client";
+import { Account, cancelRun, Citation, ConversationDetail, createRun, deleteMyFile, Handoff, KnowledgeDoc, listMyFiles, streamRun, ToolResult, uploadMyFile } from "../api/client";
 import { Key, useI18n } from "../lib/i18n";
 import { Markdown } from "../lib/markdown";
 import { roleProfile } from "../lib/roles";
+import { isHandoff, mergeHandoff } from "../lib/trace";
+import { SavedTrace, TraceView } from "./AgentTrace";
 import FilePanel from "./FilePanel";
 import Sources, { citationsFromText } from "./Sources";
 import ToolCards from "./ToolCards";
 
 type Step = { agent: string; text: string };
-type Extras = { tools: ToolResult[]; citations: Citation[] };
-type View = { id: string; role: "user" | "assistant"; content: string; steps?: Step[]; pending?: boolean; tools: ToolResult[]; citations: Citation[] };
+type Extras = { tools: ToolResult[]; citations: Citation[]; runId?: string };
+type View = { id: string; role: "user" | "assistant"; content: string; steps?: Step[]; pending?: boolean; tools: ToolResult[]; citations: Citation[]; runId?: string; handoffs?: Handoff[] };
 
 // Structured results from the live turn, kept so cards survive the reload that swaps in saved messages.
 const KEEP = new Map<string, Extras>();
@@ -50,6 +52,7 @@ function Assistant({ m, t, onDecided }: { m: View; t: (k: Key, v?: Record<string
           <ul>{m.steps.map((s, i) => <li key={i}><b>{(["guard", "analyzer", "data", "knowledge", "writer"].includes(s.agent) ? t(`agent.${s.agent}` as Key) : s.agent)}</b> {s.text}</li>)}</ul>
         </details>
       )}
+      {m.pending ? (m.handoffs?.length ? <TraceView handoffs={m.handoffs} live status="running" /> : null) : m.runId && <SavedTrace runId={m.runId} />}
       <ToolCards results={m.tools} onDecided={onDecided} />
       {m.content ? <Markdown text={m.content} onCite={citations.length ? (n) => setOpen((cur) => (cur === n ? 0 : n)) : undefined} /> : m.pending && <span className="typing" role="status" aria-label={t("chat.working")}><i /><i /><i /></span>}
       <Sources citations={citations} openIndex={open} onToggle={(n) => setOpen((cur) => (cur === n ? 0 : n))} />
@@ -75,7 +78,7 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
 
   const saved: View[] = useMemo(() => conversation.messages.map((m) => {
     const kept = m.role === "assistant" ? KEEP.get(keepKey(conversation.id, m.content)) : undefined;
-    return { id: m.id, role: m.role, content: m.content, tools: m.meta?.tool_results ?? kept?.tools ?? [], citations: m.meta?.citations ?? kept?.citations ?? [] };
+    return { id: m.id, role: m.role, content: m.content, tools: m.meta?.tool_results ?? kept?.tools ?? [], citations: m.meta?.citations ?? kept?.citations ?? [], runId: m.role === "assistant" ? (m.run_id ?? m.meta?.run_id ?? kept?.runId ?? undefined) : undefined };
   }), [conversation.messages, conversation.id]);
   const messages: View[] = useMemo(() => [...saved, ...live], [saved, live]);
 
@@ -99,14 +102,16 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
     try {
       const started = await createRun(conversation.id, content);
       setRunId(started.id);
+      extras.runId = started.id;
       await streamRun(started, (type, data) => {
         if (type === "agent_step") patch((m) => ({ ...m, steps: [...(m.steps ?? []), { agent: String(data.agent_id), text: String(data.message) }] }));
         if (type === "message_delta") { answer += String(data.delta ?? ""); patch((m) => ({ ...m, content: m.content + String(data.delta ?? "") })); }
+        if (type === "handoff" && isHandoff(data)) patch((m) => ({ ...m, handoffs: mergeHandoff(m.handoffs ?? [], data) }));
         if (type === "tool_result") { const r = data as unknown as ToolResult; extras.tools.push(r); patch((m) => ({ ...m, tools: [...m.tools, r] })); }
         if (type === "citations" && Array.isArray(data.citations)) { extras.citations = data.citations as Citation[]; patch((m) => ({ ...m, citations: extras.citations })); }
         if (type === "run_failed") setError(String(data.reason ?? t("chat.runFailed")));
       });
-      if (answer && (extras.tools.length || extras.citations.length)) KEEP.set(keepKey(conversation.id, answer), extras);
+      if (answer && (extras.tools.length || extras.citations.length || extras.runId)) KEEP.set(keepKey(conversation.id, answer), extras);
       await onReload();
       setLive([]);
       onChanged();

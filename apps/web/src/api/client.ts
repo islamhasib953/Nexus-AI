@@ -11,8 +11,8 @@ export type Account = {
 export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string };
 export type ToolResult = { tool: string; ok: boolean; data?: Record<string, unknown>; error?: string };
 export type Citation = { title: string; document_id?: string; chunk_index?: number; excerpt?: string };
-export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[] };
-export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; meta?: MessageMeta | null };
+export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[]; run_id?: string };
+export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; meta?: MessageMeta | null; run_id?: string | null };
 export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
 export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };
@@ -163,3 +163,19 @@ export async function streamRun(run: Run, onEvent: (type: string, data: Record<s
     }
   }
 }
+
+// Agent collaboration trace (read-only). Same objects stream live as SSE event_type "handoff".
+export type TraceRole = "analyst" | "retriever" | "tool_user" | "responder" | "reviewer";
+export type TraceActor = TraceRole | "guard" | "user";
+export type HandoffKind = "plan" | "tool_request" | "tool_result" | "evidence_request" | "evidence" | "draft" | "revision_request" | "approval" | "final";
+export type Handoff = {
+  sequence: number; round: number; from_role: string; to_role: string; kind: string; summary: string;
+  payload?: Record<string, unknown> | null; model?: string | null; created_at?: string | null;
+};
+export type RunTrace = {
+  run_id: string; status: string; engine?: string;
+  roles: { role: string; model: string | null }[];
+  handoffs: Handoff[];
+  summary?: { handoff_count: number; rounds: number; approved: boolean; sent_back: number; approval_required: boolean };
+};
+export const getRunTrace = (runId: string) => request<RunTrace>(`/api/v1/runs/${encodeURIComponent(runId)}/trace`);

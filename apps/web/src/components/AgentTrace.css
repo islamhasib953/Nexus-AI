@@ -1,0 +1,51 @@
+/* Relay board: a baton line down the start edge, one node per handoff. Logical properties keep it correct in RTL. */
+.trace{margin:4px 0 10px;border:1px solid var(--border);border-inline-start:3px solid var(--primary);border-radius:3px 12px 3px 12px;background:var(--paper);font-size:13px}
+.trace>summary{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;padding:7px 12px;cursor:pointer;list-style:none;min-height:36px}
+.trace>summary::-webkit-details-marker{display:none}
+.trace__mark{display:inline-flex;align-items:center;gap:3px}
+.trace__mark i{width:7px;height:7px;background:var(--primary);border-radius:1px;transform:rotate(45deg)}
+.trace__mark i:nth-child(2){background:var(--amber)}.trace__mark i:nth-child(3){background:var(--info)}
+.trace__title{font-family:var(--display);font-weight:600;color:var(--ink)}
+.trace__line{color:var(--muted)}
+.trace__chip{border-radius:999px;padding:1px 9px;font-size:12px;font-weight:600}
+.trace__chip--back{background:var(--amber-soft);color:var(--amber-ink);border:1px solid #EBD58E}
+.trace__chip--gate{background:var(--danger-soft);color:var(--danger)}
+.trace__now{margin-inline-start:auto;color:var(--primary);font-weight:600;animation:trace-in .35s ease-out}
+.trace--live .trace__mark i{animation:trace-beat 1.1s ease-in-out infinite}
+.trace--live .trace__mark i:nth-child(2){animation-delay:.18s}.trace--live .trace__mark i:nth-child(3){animation-delay:.36s}
+.trace>summary::after{content:"+";margin-inline-start:4px;color:var(--muted);font-weight:700}
+.trace[open]>summary::after{content:"\2212"}
+.trace__panel{padding:2px 12px 12px;border-top:1px dashed var(--rule)}
+.trace__label{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);font-weight:600;margin:10px 0 6px}
+.trace__cast{list-style:none;margin:0;padding:0;display:flex;gap:6px;overflow-x:auto;padding-bottom:4px;scrollbar-width:thin}
+.cast{flex:0 0 auto;display:flex;flex-direction:column;gap:1px;border:1px solid var(--border);border-radius:6px;padding:4px 9px;background:#fff;opacity:.55}
+.cast--on{opacity:1;border-color:var(--rule)}
+.cast b{font-size:12px}.cast small{font-family:var(--mono);font-size:11px;color:var(--muted);max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.trace__list{list-style:none;margin:0;padding:0;position:relative}
+.trace__list::before{content:"";position:absolute;inset-block:8px;inset-inline-start:11px;width:2px;background:linear-gradient(var(--rule),var(--border))}
+.trace__round{position:relative;margin:8px 0 2px;padding-inline-start:32px;font-size:11px;font-weight:700;color:var(--primary);letter-spacing:.06em;text-transform:uppercase}
+.trace__round span{background:var(--soft);border-radius:999px;padding:1px 9px}
+.trace__row{position:relative;display:flex;gap:10px;padding:6px 0;animation:trace-in .35s ease-out}
+.trace__node{flex:0 0 24px;height:24px;border-radius:50%;background:#fff;border:2px solid var(--primary);color:var(--primary);display:grid;place-items:center;font-size:11px;font-weight:700;z-index:1;font-variant-numeric:tabular-nums}
+.trace__body{min-width:0;flex:1}
+.trace__route{margin:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px}
+.trace__route i{font-style:normal;color:var(--muted)}
+.actor{font-weight:600}
+.actor--analyst{color:var(--info)}.actor--retriever{color:#6B4FA3}.actor--tool_user{color:var(--amber-ink)}.actor--responder{color:var(--primary)}.actor--reviewer{color:#9A3F6B}.actor--guard{color:var(--danger)}.actor--user{color:var(--ink)}
+.kind{font-size:11px;border:1px solid var(--rule);border-radius:4px;padding:0 6px;color:var(--muted);background:#fff}
+.kind--final,.kind--approval{border-color:var(--primary);color:var(--primary);background:var(--soft)}
+.kind--revision_request{border-color:#EBD58E;color:var(--amber-ink);background:var(--amber-soft)}
+.trace__gap{font-family:var(--mono);font-size:11px;color:var(--muted);margin-inline-start:auto}
+.trace__text{margin:2px 0 0;color:var(--ink);overflow-wrap:anywhere}
+.trace__row--back{background:var(--amber-soft);border-radius:6px;margin-inline-end:0;padding-inline-end:8px}
+.trace__row--back .trace__node{border-color:var(--amber);color:var(--amber-ink)}
+.trace__flag{margin:2px 0 0;font-size:12px;font-weight:700;color:var(--amber-ink)}
+.trace__row--gate .trace__node{border-color:var(--danger);color:var(--danger)}
+.trace__gatebar{margin:4px 0 0;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;color:var(--danger)}
+.trace__gatebar .link{min-height:32px}
+.trace__note{font-size:13px;color:var(--muted);margin:4px 0}
+.trace-pulse{animation:trace-pulse 1.8s ease-out}
+@keyframes trace-in{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+@keyframes trace-beat{0%,100%{transform:rotate(45deg) scale(1)}50%{transform:rotate(45deg) scale(1.5)}}
+@keyframes trace-pulse{0%{box-shadow:0 0 0 0 rgba(227,160,8,.7)}100%{box-shadow:0 0 0 14px rgba(227,160,8,0)}}
+@media(max-width:700px){.trace>summary{padding:8px 10px}.trace__now{margin-inline-start:0;flex-basis:100%}.trace__gap{margin-inline-start:0}.trace__panel{padding-inline:8px}}
