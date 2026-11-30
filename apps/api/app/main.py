@@ -27,6 +27,8 @@ from app.api.routes.workspace import router as workspace_router
 from app.api.schemas import ErrorDetail, ErrorEnvelope
 from app.core.auth import OIDCAuthenticator
 from app.core.config import Settings, get_settings
+from app.core.http_limits import BodySizeMiddleware, RateLimitMiddleware
+from app.core.idempotency import IdempotencyMiddleware
 from app.core.logging import configure_logging
 from app.core.middleware import (
     CorrelationIdMiddleware,
@@ -44,6 +46,25 @@ from app.routing.smart_router import SmartRequestRouter
 from app.tools.defaults import build_tool_registry
 from app.tools.service import ToolExecutionService
 
+MAX_DETAIL_CHARS = 4000
+
+
+def _jsonable(value: object, depth: int = 0) -> object:
+    """Validation errors can carry bytes and exception objects; the envelope must stay JSON."""
+    if depth > 6:
+        return "..."
+    if isinstance(value, str):
+        return value[:MAX_DETAIL_CHARS]
+    if isinstance(value, bytes):
+        return value[:MAX_DETAIL_CHARS].decode("utf-8", "replace")
+    if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item, depth + 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(item, depth + 1) for item in value]
+    return str(value)[:MAX_DETAIL_CHARS]
+
 
 def _error_response(
     request: Request,
@@ -59,7 +80,7 @@ def _error_response(
             message=message,
             request_id=request_id_from_request(request),
             retryable=retryable,
-            details=details or [],
+            details=[_jsonable(item) for item in (details or [])],
         )
     )
     return JSONResponse(status_code=status_code, content=envelope.model_dump())
@@ -116,6 +137,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.model_router, application.state.documents
     )
     application.state.tools = ToolExecutionService(build_tool_registry())
+    application.add_middleware(BodySizeMiddleware)
+    application.add_middleware(IdempotencyMiddleware)
+    application.add_middleware(RateLimitMiddleware)
     application.add_middleware(CorrelationIdMiddleware)
     application.add_middleware(
         CORSMiddleware,

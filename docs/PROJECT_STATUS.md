@@ -68,3 +68,21 @@ Not verified: Docker and docker-compose (no Docker in the build sandbox, so the 
 - Staff: sales quote pipeline, support ticket queue with SLA (P1-P4 from the handbook), logistics shipment exceptions, finance refund/invoice queue.
 - Backend `app/features/`, REST under `/api/v1/me/*`, `/products*`, `/staff/*`; every write goes through `run_tool` and has a policy entry. Migration 0016. Web `src/features/` (Desk page, EN/AR).
 - Tests: 26 backend feature tests, 13 web tests. Not tested: Docker, Postgres migration.
+## Round 4 hardening (2026-11-30, branch r4/hardening)
+
+Added: HTTP rate limits per caller (auth, chat runs, uploads, approval decisions, default) with
+429 envelopes and `Retry-After`, a request body cap (413), `Idempotency-Key` support for writes
+(replay instead of a second effect, 409 while the first is running), Arabic error messages for
+the new codes, a safe error-detail normaliser, a target-organization check in the policy gate,
+and organization filtering on the admin user list.
+
+Fixed bugs found by the new tests: a non-JSON body produced a 500 instead of a 422;
+`GET /api/v1/admin/users` listed every organization's accounts; an admin could open a role or
+status approval for another organization's user; `enforce_policy` skipped a non-object body.
+
+Verified: `tests/hardening/` (66 tests) green, full suite green with coverage above the gate,
+`ruff check` and `ruff format --check` clean, `scripts/hardening_load.py` 600 requests with no
+5xx (p95 66-187 ms, SQLite, mock model). Details: `docs/security/round4-hardening.md`.
+
+Not verified here: Docker, PostgreSQL, a real model provider, and multi-process rate limiting
+(the counters are per process).

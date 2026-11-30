@@ -315,13 +315,76 @@ _CURRENCY_WORDS = {
 }
 
 
+_ARABIC_DIGITS = str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789")
+_ARABIC_NUMBERS = {
+    "واحد": 1,
+    "واحدة": 1,
+    "اثنان": 2,
+    "اثنين": 2,
+    "اثنتان": 2,
+    "اثنتين": 2,
+    "ثلاثة": 3,
+    "ثلاث": 3,
+    "أربعة": 4,
+    "اربعة": 4,
+    "خمسة": 5,
+    "ستة": 6,
+    "سبعة": 7,
+    "ثمانية": 8,
+    "تسعة": 9,
+    "عشرة": 10,
+}
+_QUANTITY_WORD = r"(?:quantity|qty|عدد|الكمية|كمية)"
+_QUANTITY_TAIL = (
+    re.compile(rf"[\s,;:]*{_QUANTITY_WORD}\s*[:=]?\s*(\d{{1,3}})\s*$", re.I),
+    re.compile(r"[\s,;:]*[x×]\s*(\d{1,3})\s*$", re.I),
+    re.compile(r"[\s,;:]*[x×]\s*(?:" + "|".join(_ARABIC_NUMBERS) + r")\s*$", re.I),
+    re.compile(r"[\s,;:]*[x×]?\s*(\d{1,3})\s*(?:[x×]|pcs|pieces|قطع|حبات|وحدة)\s*$", re.I),
+    re.compile(
+        rf"[\s,;:]*{_QUANTITY_WORD}\s*[:=]?\s*(" + "|".join(_ARABIC_NUMBERS) + r")\s*$",
+        re.I,
+    ),
+    re.compile(r"[\s,;:]+(" + "|".join(_ARABIC_NUMBERS) + r")\s*$", re.I),
+)
+_LEADING_X = re.compile(r"^\s*[x×]\s*", re.I)
+_LEADING_QUANTITY = re.compile(r"^\s*(\d{1,3})\s*[x×]\s*", re.I)
+_SKU_LIKE = re.compile(r"^[A-Za-z][A-Za-z0-9]*(?:[-_.][A-Za-z0-9]+)+$")
+
+
+def split_quantity(product: str) -> tuple[str, int | None]:
+    """'NX-WT-001 quantity 3' -> ('NX-WT-001', 3). Handles x3, 3 x, ٣, ثلاثة."""
+    text = _LEADING_X.sub("", product.strip(" ,").translate(_ARABIC_DIGITS))
+    leading = _LEADING_QUANTITY.match(text)
+    if leading:
+        return text[leading.end() :].strip(" ,"), int(leading.group(1))
+    for pattern in _QUANTITY_TAIL:
+        match = pattern.search(text)
+        if not match:
+            continue
+        raw = match.group(1)
+        quantity = int(raw) if raw.isdigit() else _ARABIC_NUMBERS.get(raw)
+        if quantity:
+            return text[: match.start()].strip(" ,"), quantity
+    return text, None
+
+
+def looks_like_sku(text: str) -> bool:
+    return bool(_SKU_LIKE.match(text)) and any(char.isdigit() for char in text)
+
+
 def plan_buy_call(text: str) -> dict | None:
     """'buy a watch for 600 EGP' -> a place_order call. The dispatcher still gates it."""
     m = _BUY.search(text.strip())
     if not m:
         return None
     qty, product, price, cur = m.groups()
-    args: dict = {"product": product.strip(" ,"), "quantity": int(qty) if qty else 1}
+    name, trailing = split_quantity(product)
+    quantity = int(qty) if qty else (trailing or 1)
+    args: dict = {"quantity": quantity}
+    if looks_like_sku(name):
+        args["sku"] = name.upper()
+    else:
+        args["product"] = name
     if price:
         args["expected_total"] = price.replace(",", "")
         word = (cur or "").lower()
