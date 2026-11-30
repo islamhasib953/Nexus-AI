@@ -13,7 +13,15 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.a2a import A2ABus, A2AMessage, AgentCard
-from app.agents.collab import MAX_ROUNDS, Trace, review_draft, role_model, tool_policy
+from app.agents.collab import (
+    MAX_ROUNDS,
+    Trace,
+    review_draft,
+    review_with_llm,
+    role_model,
+    role_setting,
+    tool_policy,
+)
 from app.agents.contracts import AgentProgress, AgentRequest, AgentResponse
 from app.core.auth import Principal
 from app.core.roles import knowledge_scopes_for, workspace_for_role
@@ -65,7 +73,18 @@ def _llm(
     tokens: int,
     role: str | None = None,
 ):
-    """Call the free model gateway. Returns text or None when no real model is available."""
+    """Call the free model gateway. Returns text or None when no real model is available.
+
+    Model precedence: admin setting for the role > AGENT_ROLE_MODELS env > provider defaults.
+    A disabled admin setting means the role stays rule-based (no model call)."""
+    setting = role_setting(ctx.db, ctx.principal.organization_id, role) if role else None
+    if setting is not None and not setting.enabled:
+        return None
+    preferred = (setting.model_id if setting and setting.model_id else None) or (
+        role_model(model_router.settings, role) if role else None
+    )
+    if setting and setting.max_tokens:
+        tokens = min(tokens, setting.max_tokens)
     try:
         result = model_router.complete(
             ctx.db,
@@ -73,11 +92,13 @@ def _llm(
             CompletionRequest(
                 prompt=prompt,
                 max_output_tokens=tokens,
-                temperature=0.2,
+                temperature=setting.temperature
+                if setting and setting.temperature is not None
+                else 0.2,
                 structured_schema={"type": "object", "required": []} if json_mode else None,
             ),
             run_id=ctx.request.run_id,
-            preferred_model_id=role_model(model_router.settings, role) if role else None,
+            preferred_model_id=preferred,
         )
     except ModelGatewayError:
         return None
@@ -669,6 +690,7 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
 
 class ChatPipeline:
     def __init__(self, model_router: ModelRouter, documents: DocumentService) -> None:
+        self.model_router = model_router
         self.bus = A2ABus()
         for agent in (
             GuardAgent(),
@@ -873,6 +895,18 @@ class ChatPipeline:
                 evidence_text=evidence_text,
                 from_model=ctx.draft_from_model,
             )
+            # Model reviewer: only when a real model answers, and only able to add a send-back.
+            verdict = review_with_llm(
+                verdict,
+                lambda p: _llm(
+                    self.model_router, ctx, p, json_mode=True, tokens=300, role="reviewer"
+                ),
+                draft=draft,
+                prompt=ctx.prompt,
+                tool_results=ctx.tool_results,
+                evidence_text=evidence_text,
+                from_model=ctx.draft_from_model,
+            )
             if verdict["verdict"] == "approve" or last:
                 approved = verdict["verdict"] == "approve"
                 collab.add(
@@ -885,13 +919,13 @@ class ChatPipeline:
                     ctx.models.get("reviewer"),
                 )
                 break
-            ctx.review_feedback = verdict["issues"]
+            ctx.review_feedback = [f"{b['reason']} Fix: {b['fix']}" for b in verdict["send_backs"]]
             collab.add(
                 round_no,
                 "reviewer",
                 "responder",
                 "revision_request",
-                "Sent back: " + verdict["issues"][0],
+                f"Sent back ({verdict['reason_code']}): {verdict['reason']}",
                 verdict,
                 ctx.models.get("reviewer"),
             )
