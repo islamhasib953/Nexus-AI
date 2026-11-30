@@ -9,7 +9,10 @@ export type Account = {
   organization_id: string;
 };
 export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string };
-export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string };
+export type ToolResult = { tool: string; ok: boolean; data?: Record<string, unknown>; error?: string };
+export type Citation = { title: string; document_id?: string; chunk_index?: number; excerpt?: string };
+export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[] };
+export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; meta?: MessageMeta | null };
 export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
 export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };

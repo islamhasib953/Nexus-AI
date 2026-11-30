@@ -1,47 +1,117 @@
-import { ChangeEvent, FormEvent, useEffect, useRef, useState } from "react";
+import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 
-import { Account, cancelRun, ConversationDetail, createRun, deleteMyFile, KnowledgeDoc, listMyFiles, streamRun, uploadMyFile } from "../api/client";
+import { Account, cancelRun, Citation, ConversationDetail, createRun, deleteMyFile, KnowledgeDoc, listMyFiles, streamRun, ToolResult, uploadMyFile } from "../api/client";
+import { Key, useI18n } from "../lib/i18n";
+import { Markdown } from "../lib/markdown";
+import { roleProfile } from "../lib/roles";
+import FilePanel from "./FilePanel";
+import Sources, { citationsFromText } from "./Sources";
+import ToolCards from "./ToolCards";
 
 type Step = { agent: string; text: string };
-type View = { id: string; role: "user" | "assistant"; content: string; steps?: Step[]; pending?: boolean };
+type Extras = { tools: ToolResult[]; citations: Citation[] };
+type View = { id: string; role: "user" | "assistant"; content: string; steps?: Step[]; pending?: boolean; tools: ToolResult[]; citations: Citation[] };
 
-const AGENT_LABEL: Record<string, string> = { guard: "Security", analyzer: "Analyzer", data: "Data", knowledge: "Knowledge", writer: "Writer" };
+// Structured results from the live turn, kept so cards survive the reload that swaps in saved messages.
+const KEEP = new Map<string, Extras>();
+const keepKey = (conversationId: string, content: string) => `${conversationId}\u0000${content.trim()}`;
+
+export function Welcome({ account, onPick, disabled }: { account: Account; onPick?: (prompt: string) => void; disabled?: boolean }) {
+  const { lang, t } = useI18n();
+  const profile = roleProfile(account.role);
+  const first = account.full_name?.split(" ")[0];
+  return (
+    <div className="welcome">
+      <p className="welcome__kicker">{profile.label[lang]} · {profile.kicker[lang]}</p>
+      <h3>{first ? `${t("chat.welcomeTitle")} ${first}` : t("chat.welcomeTitle")}</h3>
+      <p className="welcome__intro">{profile.intro[lang]}</p>
+      {onPick && (
+        <>
+          <p className="welcome__try">{t("chat.tryAsking")}</p>
+          <ul className="prompts">
+            {profile.prompts[lang].map((p) => <li key={p}><button type="button" className="prompt" dir="auto" disabled={disabled} onClick={() => onPick(p)}>{p}</button></li>)}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
+function Assistant({ m, t }: { m: View; t: (k: Key, v?: Record<string, string | number>) => string }) {
+  const [open, setOpen] = useState(0);
+  const [copied, setCopied] = useState(false);
+  const citations = m.citations.length ? m.citations : citationsFromText(m.content);
+  const copy = () => { void navigator.clipboard?.writeText(m.content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }, () => undefined); };
+  return (
+    <>
+      {m.steps && m.steps.length > 0 && (
+        <details className="steps" open={m.pending}>
+          <summary>{m.pending ? t("chat.working") : t("chat.how")}</summary>
+          <ul>{m.steps.map((s, i) => <li key={i}><b>{(["guard", "analyzer", "data", "knowledge", "writer"].includes(s.agent) ? t(`agent.${s.agent}` as Key) : s.agent)}</b> {s.text}</li>)}</ul>
+        </details>
+      )}
+      <ToolCards results={m.tools} />
+      {m.content ? <Markdown text={m.content} onCite={citations.length ? (n) => setOpen((cur) => (cur === n ? 0 : n)) : undefined} /> : m.pending && <span className="typing" role="status" aria-label={t("chat.working")}><i /><i /><i /></span>}
+      <Sources citations={citations} openIndex={open} onToggle={(n) => setOpen((cur) => (cur === n ? 0 : n))} />
+      {!m.pending && m.content && <button type="button" className="link bubble__copy" onClick={copy}>{copied ? t("chat.copied") : t("chat.copy")}</button>}
+    </>
+  );
+}
 
 export default function Chat({ account, conversation, onChanged, onReload }: { account: Account; conversation: ConversationDetail; onChanged: () => void; onReload: () => Promise<void> | void }) {
+  const { t, lang } = useI18n();
   const [live, setLive] = useState<View[]>([]);
-  const messages: View[] = [...conversation.messages.map((m) => ({ id: m.id, role: m.role, content: m.content })), ...live];
-  const setMessages = setLive;
   const [draft, setDraft] = useState("");
   const [runId, setRunId] = useState("");
   const [error, setError] = useState("");
   const [files, setFiles] = useState<KnowledgeDoc[]>([]);
+  const [panel, setPanel] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [finding, setFinding] = useState(false);
+  const [query, setQuery] = useState("");
+  const [hit, setHit] = useState(0);
   const bottom = useRef<HTMLDivElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const log = useRef<HTMLDivElement>(null);
+
+  const saved: View[] = useMemo(() => conversation.messages.map((m) => {
+    const kept = m.role === "assistant" ? KEEP.get(keepKey(conversation.id, m.content)) : undefined;
+    return { id: m.id, role: m.role, content: m.content, tools: m.meta?.tool_results ?? kept?.tools ?? [], citations: m.meta?.citations ?? kept?.citations ?? [] };
+  }), [conversation.messages, conversation.id]);
+  const messages: View[] = useMemo(() => [...saved, ...live], [saved, live]);
+
+  const needle = query.trim().toLowerCase();
+  const matches = useMemo(() => (needle ? messages.filter((m) => m.content.toLowerCase().includes(needle)).map((m) => m.id) : []), [messages, needle]);
 
   useEffect(() => { listMyFiles().then((r) => setFiles(r.items)).catch(() => undefined); }, [conversation.id]);
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [conversation.messages, live]);
+  useEffect(() => { if (!needle) bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [conversation.messages, live, needle]);
+  useEffect(() => {
+    if (!matches.length) return;
+    log.current?.querySelector(`[data-mid="${CSS.escape(matches[hit % matches.length])}"]`)?.scrollIntoView({ block: "center" });
+  }, [matches, hit]);
 
-  const send = async (event: FormEvent) => {
-    event.preventDefault();
-    const content = draft.trim();
+  const run = async (content: string) => {
     if (!content || runId) return;
-    setDraft("");
     setError("");
-    setMessages([{ id: "u-pending", role: "user", content }, { id: "a-pending", role: "assistant", content: "", steps: [], pending: true }]);
+    setLive([{ id: "u-pending", role: "user", content, tools: [], citations: [] }, { id: "a-pending", role: "assistant", content: "", steps: [], pending: true, tools: [], citations: [] }]);
+    const patch = (fn: (m: View) => View) => setLive((cur) => cur.map((m) => (m.id === "a-pending" ? fn(m) : m)));
+    const extras: Extras = { tools: [], citations: [] };
+    let answer = "";
     try {
-      const run = await createRun(conversation.id, content);
-      setRunId(run.id);
-      await streamRun(run, (type, data) => {
-        if (type === "agent_step") setMessages((cur) => cur.map((m) => (m.id === "a-pending" ? { ...m, steps: [...(m.steps ?? []), { agent: String(data.agent_id), text: String(data.message) }] } : m)));
-        if (type === "message_delta") setMessages((cur) => cur.map((m) => (m.id === "a-pending" ? { ...m, content: m.content + String(data.delta ?? "") } : m)));
-        if (type === "run_failed") setError(String(data.reason ?? "The request failed."));
+      const started = await createRun(conversation.id, content);
+      setRunId(started.id);
+      await streamRun(started, (type, data) => {
+        if (type === "agent_step") patch((m) => ({ ...m, steps: [...(m.steps ?? []), { agent: String(data.agent_id), text: String(data.message) }] }));
+        if (type === "message_delta") { answer += String(data.delta ?? ""); patch((m) => ({ ...m, content: m.content + String(data.delta ?? "") })); }
+        if (type === "tool_result") { const r = data as unknown as ToolResult; extras.tools.push(r); patch((m) => ({ ...m, tools: [...m.tools, r] })); }
+        if (type === "citations" && Array.isArray(data.citations)) { extras.citations = data.citations as Citation[]; patch((m) => ({ ...m, citations: extras.citations })); }
+        if (type === "run_failed") setError(String(data.reason ?? t("chat.runFailed")));
       });
+      if (answer && (extras.tools.length || extras.citations.length)) KEEP.set(keepKey(conversation.id, answer), extras);
       await onReload();
       setLive([]);
       onChanged();
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Run failed.");
+      setError(reason instanceof Error ? reason.message : t("chat.runError"));
       await onReload();
       setLive([]);
     } finally {
@@ -49,11 +119,17 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
     }
   };
 
-  const attach = async (event: ChangeEvent<HTMLInputElement>) => {
-    const list = Array.from(event.target.files ?? []);
-    event.target.value = "";
-    if (!list.length) return;
+  const send = (event: FormEvent) => {
+    event.preventDefault();
+    const content = draft.trim();
+    if (!content || runId) return;
+    setDraft("");
+    void run(content);
+  };
+
+  const upload = async (list: File[]) => {
     setUploading(true);
+    setPanel(true);
     setError("");
     try {
       for (const file of list) {
@@ -61,7 +137,7 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
         setFiles((cur) => [doc, ...cur.filter((d) => d.id !== doc.id && d.title !== doc.title)]);
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Upload failed.");
+      setError(reason instanceof Error ? reason.message : t("chat.uploadFailed"));
     } finally {
       setUploading(false);
     }
@@ -72,50 +148,51 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
     setFiles((cur) => cur.filter((d) => d.id !== id));
   };
 
+  const profile = roleProfile(account.role);
   const staff = account.workspace === "internal";
+  const picker = useRef<HTMLInputElement>(null);
   return (
-    <section className="chat">
+    <section className={panel ? "chat chat--panel" : "chat"}>
       <header className="chat__head">
-        <div>
+        <div className="chat__titles">
           <h2 dir="auto">{conversation.title}</h2>
-          <p className="muted">{staff ? `${account.role} workspace` : "Customer support"} · replies in your language</p>
+          <p className="muted">{staff ? `${profile.label[lang]} · ` : ""}{t("chat.replies")}</p>
+        </div>
+        <div className="chat__tools">
+          <button type="button" className={finding ? "btn btn--ghost btn--on" : "btn btn--ghost"} aria-pressed={finding} onClick={() => { setFinding((v) => !v); setQuery(""); }}>{t("chat.findIn")}</button>
+          <button type="button" className={panel ? "btn btn--ghost btn--on" : "btn btn--ghost"} aria-pressed={panel} aria-label={panel ? t("chat.filesClose") : t("chat.filesOpen")} onClick={() => setPanel((v) => !v)}>{t("chat.files")}{files.length ? ` (${files.length})` : ""}</button>
         </div>
       </header>
-      <div className="messages" role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
-        {messages.length === 0 && (
-          <div className="empty">
-            <h3>How can I help?</h3>
-            <p>{staff ? "Ask about orders, customers, stock or your department's data and policies." : "Ask about your orders, prices, returns or delivery. You can also attach a file."}</p>
-          </div>
-        )}
-        {messages.map((m) => (
-          <article key={m.id} className={`bubble bubble--${m.role}`}>
-            <span className="bubble__who" >{m.role === "user" ? "You" : "Nexus assistant"}</span>
-            {m.role === "assistant" && m.steps && m.steps.length > 0 && (
-              <details className="steps" open={m.pending}>
-                <summary>{m.pending ? "Working…" : "How I answered"}</summary>
-                <ul>{m.steps.map((s, i) => <li key={i}><b>{AGENT_LABEL[s.agent] ?? s.agent}</b> {s.text}</li>)}</ul>
-              </details>
-            )}
-            <p dir="auto">{m.content || (m.pending ? "…" : "")}</p>
-          </article>
-        ))}
-        <div ref={bottom} />
-      </div>
-      {files.length > 0 && (
-        <div className="files" aria-label="Your private files">
-          <span className="muted">Private files:</span>
-          {files.slice(0, 6).map((f) => (
-            <span key={f.id} className="chip chip--file" title="Only you can use this file">{f.title}<button aria-label={`Remove ${f.title}`} onClick={() => removeFile(f.id)}>×</button></span>
+      {finding && (
+        <div className="findbar" role="search">
+          <input dir="auto" autoFocus aria-label={t("chat.findPlaceholder")} placeholder={t("chat.findPlaceholder")} value={query} onChange={(e) => { setQuery(e.target.value); setHit(0); }} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); setHit((h) => h + 1); } if (e.key === "Escape") { setFinding(false); setQuery(""); } }} />
+          {needle && <span className="muted small" role="status">{t("chat.findCount", { n: matches.length })}</span>}
+        </div>
+      )}
+      <div className="chat__body">
+        <div className="messages" ref={log} role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
+          {messages.length === 0 && <Welcome account={account} onPick={(p) => void run(p)} disabled={Boolean(runId)} />}
+          {messages.map((m) => (
+            <article key={m.id} data-mid={m.id} className={`bubble bubble--${m.role}${needle && !matches.includes(m.id) ? " bubble--dim" : ""}${needle && matches.includes(m.id) ? " bubble--hit" : ""}`}>
+              <span className="bubble__who">{m.role === "user" ? t("chat.you") : t("chat.assistant")}</span>
+              {m.role === "user" ? <p dir="auto">{m.content}</p> : <Assistant m={m} t={t} />}
+            </article>
           ))}
+          <div ref={bottom} />
+        </div>
+        {panel && <FilePanel files={files} uploading={uploading} onUpload={(list) => void upload(list)} onRemove={(id) => void removeFile(id)} onClose={() => setPanel(false)} />}
+      </div>
+      {files.length > 0 && !panel && (
+        <div className="files" aria-label={t("files.title")}>
+          {files.slice(0, 6).map((f) => <button key={f.id} type="button" className="chip chip--file" dir="auto" title={t("files.hint")} onClick={() => setPanel(true)}>{f.title}</button>)}
         </div>
       )}
       {error && <p className="alert" role="alert">{error}</p>}
       <form className="composer" onSubmit={send}>
-        <input ref={picker} type="file" hidden multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.tsv" onChange={attach} />
-        <button type="button" className="btn btn--ghost" onClick={() => picker.current?.click()} disabled={uploading} title="Attach a file. It stays private to you.">{uploading ? "Uploading…" : "Attach"}</button>
-        <textarea dir="auto" aria-label="Message" rows={1} value={draft} placeholder="Type your message…" disabled={Boolean(runId)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(e as unknown as FormEvent); } }} />
-        {runId ? <button type="button" className="btn" onClick={() => { cancelRun(runId).catch(() => setError("Could not stop the run.")); }}>Stop</button> : <button className="btn btn--primary" disabled={!draft.trim()}>Send</button>}
+        <input ref={picker} type="file" hidden multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.tsv" aria-label={t("files.drop")} onChange={(e) => { const list = Array.from(e.target.files ?? []); e.target.value = ""; if (list.length) void upload(list); }} />
+        <button type="button" className="btn btn--ghost" onClick={() => picker.current?.click()} disabled={uploading} title={t("files.hint")}>{uploading ? t("chat.uploading") : t("chat.attach")}</button>
+        <textarea dir="auto" aria-label="Message" rows={1} value={draft} placeholder={t("chat.placeholder")} disabled={Boolean(runId)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(e as unknown as FormEvent); } }} />
+        {runId ? <button type="button" className="btn" onClick={() => { cancelRun(runId).catch(() => setError(t("chat.stopFailed"))); }}>{t("chat.stop")}</button> : <button className="btn btn--primary" disabled={!draft.trim()}>{t("chat.send")}</button>}
       </form>
     </section>
   );

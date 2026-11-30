@@ -1,13 +1,22 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, renameConversation } from "./api/client";
 import Admin from "./components/Admin";
 import AuthScreen from "./components/AuthScreen";
 import Chat from "./components/Chat";
 import Sidebar, { Page } from "./components/Sidebar";
+import { LangProvider, useI18n } from "./lib/i18n";
+import { Welcome } from "./components/Chat";
 import "./styles.css";
 
 export default function App() {
+  return <LangProvider><Shell /></LangProvider>;
+}
+
+function Shell() {
+  const { t } = useI18n();
+  const tRef = useRef(t);
+  tRef.current = t;
   const [account, setAccount] = useState<Account | null>(null);
   const [booting, setBooting] = useState(hasToken());
   const [items, setItems] = useState<Conversation[]>([]);
@@ -18,7 +27,7 @@ export default function App() {
   const [navOpen, setNavOpen] = useState(false);
 
   const refreshList = useCallback(async () => { setItems((await listConversations()).items); }, []);
-  const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError("That conversation is unavailable."); } }, []);
+  const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError(tRef.current("app.unavailable")); } }, []);
 
   useEffect(() => {
     if (!hasToken()) return;
@@ -33,33 +42,33 @@ export default function App() {
         if (cancelled) return;
         setItems(list);
         if (list[0]) { const detail = await getConversation(list[0].id); if (!cancelled) setActive(detail); }
-      } catch { if (!cancelled) setError("Could not load conversations."); }
+      } catch { if (!cancelled) setError(tRef.current("app.loadFailed")); }
       finally { if (!cancelled) setLoadingList(false); }
     })();
     return () => { cancelled = true; };
   }, [account]);
 
-  const newChat = async () => { try { const c = await createConversation(); await refreshList(); await open(c.id); } catch { setError("Could not start a new chat."); } };
+  const newChat = async () => { try { const c = await createConversation(); await refreshList(); await open(c.id); } catch { setError(tRef.current("app.newFailed")); } };
   const signOut = () => { clearAccessToken(); setAccount(null); setActive(null); setItems([]); setPage("chat"); setNavOpen(false); setLoadingList(true); };
 
-  if (booting) return <main className="boot">Loading…</main>;
+  if (booting) return <main className="boot" role="status">{t("app.loading")}</main>;
   if (!account) return <AuthScreen onSignedIn={setAccount} />;
   return (
     <div className={navOpen ? "app app--nav" : "app"}>
-      <button className="scrim" aria-label="Close menu" tabIndex={-1} onClick={() => setNavOpen(false)} />
+      <button className="scrim" aria-label={t("app.closeMenu")} tabIndex={-1} onClick={() => setNavOpen(false)} />
       <Sidebar account={account} items={items} loading={loadingList} activeId={active?.id ?? ""} page={page} onPage={(p) => { setPage(p); setNavOpen(false); }} onSelect={(id) => { setNavOpen(false); return open(id); }} onNew={() => { setNavOpen(false); return newChat(); }}
         onRename={async (id, title) => { await renameConversation(id, title); await refreshList(); if (active?.id === id) await open(id); }}
         onDelete={async (id) => { await deleteConversation(id); await refreshList(); if (active?.id === id) { const rest = (await listConversations()).items; if (rest[0]) await open(rest[0].id); else setActive(null); } }}
         onSignOut={signOut} />
       <main className="main">
         <div className="topbar">
-          <button className="btn btn--ghost" aria-label="Open menu" aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((v) => !v)}>☰</button>
+          <button className="btn btn--ghost" aria-label={t("app.menu")} aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((v) => !v)}>☰</button>
           <strong>Nexus Retail</strong>
         </div>
         {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : active ? (
           <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} key={active.id} />
         ) : (
-          <div className="empty empty--page"><h3>Welcome{account.full_name ? `, ${account.full_name.split(" ")[0]}` : ""}</h3><p>Start a new chat to ask about orders, prices or policies.</p><button className="btn btn--primary" onClick={newChat}>Start a chat</button>{error && <p className="alert" role="alert">{error}</p>}</div>
+          <div className="empty empty--page"><Welcome account={account} /><button className="btn btn--primary" onClick={newChat}>{t("app.startChat")}</button>{error && <p className="alert" role="alert">{error}</p>}</div>
         )}
       </main>
     </div>
