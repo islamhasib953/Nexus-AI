@@ -255,6 +255,7 @@ def get_conversation(
                 "role": message.role,
                 "content": message.content,
                 "meta": message.meta,
+                "run_id": message.run_id,
                 "created_at": message.created_at.isoformat(),
             }
             for message in messages
