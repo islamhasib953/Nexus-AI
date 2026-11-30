@@ -136,7 +136,9 @@ def list_users(
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    everyone = db.scalars(select(User).order_by(User.created_at)).all()
+    everyone = db.scalars(
+        select(User).where(User.organization_id == admin.organization_id).order_by(User.created_at)
+    ).all()
     summary = {"total": len(everyone), "inactive": sum(1 for u in everyone if not u.is_active)}
     summary["by_role"] = {}
     for u in everyone:
@@ -165,6 +167,14 @@ def list_users(
     }
 
 
+def org_user(db: Session, user_id: str, admin: Principal) -> User:
+    """The target account, only when it belongs to the admin's own organization."""
+    user = db.get(User, user_id)
+    if user is None or user.organization_id != admin.organization_id:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return user
+
+
 @router.post(
     "/admin/users/{user_id}/role", dependencies=[Depends(enforce_policy("user_role_change"))]
 )
@@ -176,9 +186,7 @@ def change_role(
 ):
     if body.role not in ASSIGNABLE_ROLES:
         raise HTTPException(status_code=422, detail="Unknown role.")
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found.")
+    user = org_user(db, user_id, admin)
     if user.id == admin.user_id and body.role != "admin":
         raise HTTPException(status_code=409, detail="Admins cannot demote themselves.")
     previous = user.role
@@ -216,9 +224,7 @@ def set_user_status(
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found.")
+    user = org_user(db, user_id, admin)
     if user.id == admin.user_id:
         raise HTTPException(status_code=409, detail="Admins cannot change their own status.")
     if bool(user.is_active) == body.is_active:

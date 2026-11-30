@@ -91,6 +91,34 @@ def _agent_settings(request, db, principal, params):
     )
 
 
+def _target_user(db, params):
+    """The user a gated account action targets, or None when there is no such row."""
+    from app.persistence.models import User
+
+    return db.get(User, str(params["path"].get("user_id", "")))
+
+
+def _target_document(db, params):
+    """The shared document a gated knowledge action targets, or None."""
+    from app.persistence.models import Document
+
+    document = db.get(Document, str(params["path"].get("document_id", "")))
+    if document is None or document.deleted_at is not None or document.scope.startswith("private:"):
+        return None
+    return document
+
+
+# Actions whose target row must belong to the caller's organization before an approval exists.
+# A missing target is left to the route and the executor, which answer 404 as before.
+TARGETS: dict[str, Callable] = {
+    "user_role_change": _target_user,
+    "user_deactivate": _target_user,
+    "user_reactivate": _target_user,
+    "knowledge_edit": _target_document,
+    "knowledge_reindex": _target_document,
+    "knowledge_delete": _target_document,
+}
+
 EXECUTORS: dict[str, Callable] = {
     "user_role_change": _role_change,
     "user_deactivate": _status,
@@ -116,14 +144,22 @@ def enforce_policy(
             except ValueError:
                 body = None
         params = {"path": dict(request.path_params), "body": body or {}}
+        if body is not None and not isinstance(body, dict):
+            # A gated route must see the same JSON object the gate inspected. A list or a
+            # scalar body would leave the gate with nothing to store, so refuse it here.
+            raise HTTPException(status_code=422, detail="The request body must be a JSON object.")
         name = action(params) if callable(action) else action
         if principal.role not in ROLES[name]:
             raise HTTPException(status_code=403, detail="You do not have access to this action.")
-        if body is not None and not isinstance(body, dict):
-            return
         text = summary(params) if summary else name.replace("_", " ")
         check = Check(name, None, "", text)
         with request.app.state.database.session_factory() as db:
+            resolve = TARGETS.get(name)
+            if resolve is not None:
+                target = resolve(db, params)
+                if target is not None and target.organization_id != principal.organization_id:
+                    # Never open an approval for another organization's row.
+                    raise HTTPException(status_code=404, detail="Not found.")
             decision = engine.decide(db, principal.organization_id, principal.role, check)
             out = service.apply_decision(db, principal, "rest", name, params, decision)
             db.commit()

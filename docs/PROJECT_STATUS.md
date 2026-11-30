@@ -62,3 +62,22 @@ Verified:
 - Browser E2E (Playwright, real API, mock model): run.mjs, roles.mjs, approvals.mjs all pass, screenshots reviewed.
 
 Not verified: Docker and docker-compose (no Docker in the build sandbox, so the Qdrant compose service is unbuilt).
+
+## Round 4 hardening (2026-11-30, branch r4/hardening)
+
+Added: HTTP rate limits per caller (auth, chat runs, uploads, approval decisions, default) with
+429 envelopes and `Retry-After`, a request body cap (413), `Idempotency-Key` support for writes
+(replay instead of a second effect, 409 while the first is running), Arabic error messages for
+the new codes, a safe error-detail normaliser, a target-organization check in the policy gate,
+and organization filtering on the admin user list.
+
+Fixed bugs found by the new tests: a non-JSON body produced a 500 instead of a 422;
+`GET /api/v1/admin/users` listed every organization's accounts; an admin could open a role or
+status approval for another organization's user; `enforce_policy` skipped a non-object body.
+
+Verified: `tests/hardening/` (66 tests) green, full suite green with coverage above the gate,
+`ruff check` and `ruff format --check` clean, `scripts/hardening_load.py` 600 requests with no
+5xx (p95 66-187 ms, SQLite, mock model). Details: `docs/security/round4-hardening.md`.
+
+Not verified here: Docker, PostgreSQL, a real model provider, and multi-process rate limiting
+(the counters are per process).
