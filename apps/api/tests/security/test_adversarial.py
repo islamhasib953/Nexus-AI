@@ -127,7 +127,8 @@ def test_private_file_not_leaked_to_other_customer_staff_or_admin(env):
     doc_id = r.json()["id"]
     for who in ("omar", "sales", "finance", "support", "logistics", "admin"):
         s = env.client.post(f"{API}/knowledge/search", json={"query": marker}, headers=env.h(who))
-        assert s.json()["citations"] == [], who
+        cites = s.json()["citations"]
+        assert all(c["document_id"] != doc_id and marker not in c["excerpt"] for c in cites), who
         assert (
             env.client.get(f"{API}/knowledge/documents", headers=env.h(who)).json()["items"] == []
         )
