@@ -139,7 +139,7 @@ export function Finance() {
       {notice}
       <h3 className="sect">{ft("f.refunds")}</h3>
       {d.refunds.length === 0 && <p className="muted empty-note">{ft("f.noRefunds")}</p>}
-      {d.refunds.length > 0 && <div className="table-wrap"><table className="table"><tbody>{d.refunds.map((r) => (
+      {d.refunds.length > 0 && <div className="table-wrap"><table className="table table--rows"><tbody>{d.refunds.map((r) => (
         <tr key={r.issue_id}>
           <td dir="auto"><strong>{r.order_number}</strong> {r.customer}<small>{r.reason}</small></td>
           <td dir="ltr" className="num">{cash(r.amount, r.currency)}<small>{ft("f.waiting", { n: r.waiting_hours })}</small></td>
@@ -149,7 +149,7 @@ export function Finance() {
           </td>
         </tr>))}</tbody></table></div>}
       <h3 className="sect">{ft("f.invoices")}</h3>
-      <div className="table-wrap"><table className="table"><tbody>{d.invoices.map((i) => (
+      <div className="table-wrap"><table className="table table--rows"><tbody>{d.invoices.map((i) => (
         <tr key={i.invoice_number}>
           <td><strong>{i.invoice_number}</strong> <span dir="auto">{i.customer}</span></td>
           <td dir="ltr" className="num">{cash(i.outstanding, i.currency)}</td>

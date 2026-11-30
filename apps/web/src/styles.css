@@ -280,3 +280,22 @@ input[type=checkbox],input[type=radio]{min-height:0}
 .policy__rate input{width:100%}
 }
 @media(max-width:480px){.metrics{grid-template-columns:1fr 1fr}.auth__card{padding:var(--sp-5) var(--sp-4)}}
+
+/* admin tables: contained long values, readable on mobile cards */
+.cell-ltr{overflow-wrap:anywhere;text-align:start}
+.cell-code{display:block;max-width:100%;overflow-wrap:anywhere;white-space:pre-wrap}
+.table--stack td.cell-ltr,.table--stack td[dir=ltr]{unicode-bidi:plaintext}
+@media (max-width:720px){.table--stack td .row{flex-wrap:wrap}.table--stack td.row{display:flex}}
+
+/* desk fixes (admin-i18n): tab strip never squashed, resolve form wraps, finance rows wrap on phones */
+.tabs{flex-shrink:0}
+.tabs .tab{flex-shrink:0;white-space:nowrap}
+.deskcard form.row{flex-wrap:wrap}
+.deskcard form.row>select,.deskcard form.row>input{flex:1 1 140px;min-width:0}
+@media (max-width:720px){
+  .table--rows,.table--rows tbody{display:block;width:100%}
+  .table--rows tr{display:flex;flex-wrap:wrap;gap:4px var(--sp-3);align-items:center;padding:var(--sp-2) var(--sp-3);border-bottom:1px solid var(--border)}
+  .table--rows td{display:block;border:0;padding:2px 0;white-space:normal}
+  .table--rows td:first-child{flex:1 1 100%}
+  .table--rows tr:last-child{border-bottom:0}
+}
