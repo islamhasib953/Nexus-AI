@@ -20,6 +20,9 @@ from app.retail.tools_sales import run_sales_tool
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
+pytestmark = pytest.mark.usefixtures("policy_off")
+
+
 PW = "Nexus#Demo2026"
 EMAILS = {
     "admin": "admin@nexusretail.test",

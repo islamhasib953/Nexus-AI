@@ -12,6 +12,7 @@ from app.agents.orchestrator import Orchestrator
 from app.agents.pipeline import ChatPipeline
 from app.api.routes.a2a import router as a2a_router
 from app.api.routes.accounts import router as accounts_router
+from app.api.routes.admin_policy import router as admin_policy_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
@@ -31,6 +32,7 @@ from app.core.middleware import (
 )
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
+from app.policy.rest_actions import ApprovalRequired
 from app.rag.embeddings import FastEmbedModel, HashEmbeddingModel, OpenAICompatibleEmbeddingModel
 from app.rag.service import DocumentService
 from app.rag.vector_store import QdrantVectorStore
@@ -128,7 +130,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(knowledge_admin_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
+    application.include_router(admin_policy_router)
     application.include_router(operations_router)
+
+    @application.exception_handler(ApprovalRequired)
+    async def approval_required_handler(request: Request, exc: ApprovalRequired) -> JSONResponse:
+        return JSONResponse(status_code=202, content=exc.body)
 
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:

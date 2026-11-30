@@ -29,6 +29,9 @@ from app.retail.tools import ToolDenied, ToolError, run_tool, tools_for
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+pytestmark = pytest.mark.usefixtures("policy_off")
+
+
 EMAILS = {
     "ana": "ana.customer@example.test",
     "omar": "omar.customer@example.test",

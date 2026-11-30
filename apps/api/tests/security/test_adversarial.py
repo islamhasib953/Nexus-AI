@@ -6,6 +6,9 @@ from app.retail.tools import TOOLS, run_tool
 from app.security.guard import find_secrets, redact, scan, scrub_object
 from sqlalchemy import select
 
+pytestmark = pytest.mark.usefixtures("policy_off")
+
+
 API = "/api/v1"
 
 

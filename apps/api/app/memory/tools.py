@@ -14,6 +14,7 @@ from app.memory import personal, timeline
 from app.memory.models import CUSTOMER_VISIBLE, STAFF_ONLY
 from app.memory.search import SEARCH_ROLES, SearchRefused, web_search
 from app.persistence.models import Invoice, Order, OrderIssue, Shipment
+from app.policy.tools import POLICY_TOOLS
 from app.retail import tools as retail
 from app.retail.tools import ALL, STAFF, RetailTool, ToolDenied, ToolError
 from app.security.audit import record_audit
@@ -222,6 +223,9 @@ EXTRA: dict[str, RetailTool] = {
 }
 
 
+EXTRA.update(POLICY_TOOLS)
+
+
 def all_tools() -> dict[str, RetailTool]:
     return retail.TOOLS | EXTRA
 
@@ -235,9 +239,11 @@ def tools_for(role: str) -> list[RetailTool]:
     return [t for t in all_tools().values() if role in t.roles]
 
 
-def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+def execute_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    """Run a tool with no policy gate. Only the approvals endpoint calls this, with the stored
+    arguments of an approved request; everything else goes through run_tool."""
     if name not in EXTRA:
-        result = retail.run_tool(db, principal, name, args)
+        result = retail.execute_tool(db, principal, name, args)
         if name == "report_order_issue":
             order = retail._get_order(db, principal, args.get("order_number", ""))
             timeline.add_entry(
@@ -255,6 +261,38 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     if not isinstance(args, dict):
         raise ToolError("Invalid tool arguments.")
     clean = {str(k): v for k, v in args.items() if k in tool.params}
+    return scrub_object(tool.run(db, principal, clean))
+
+
+def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
+    """The dispatcher the chat pipeline calls. Write tools pass the approval policy first: a call
+    over its threshold is not run; it returns an `approval_required` result instead."""
+    if name not in EXTRA:
+        # retail.run_tool applies the same gate; this path adds the timeline entry afterwards
+        result = retail.run_tool(db, principal, name, args)
+        if name == "report_order_issue" and "category" in result:
+            order = retail._get_order(db, principal, args.get("order_number", ""))
+            timeline.add_entry(
+                db,
+                order,
+                principal,
+                kind="issue",
+                visibility=CUSTOMER_VISIBLE,
+                body=f"Issue opened ({result['category']}): {args.get('description', '')}"[:1000],
+            )
+        return result
+    tool = EXTRA[name]
+    if principal.role not in tool.roles:
+        raise ToolDenied(f"Your role cannot use {name}.")
+    if not isinstance(args, dict):
+        raise ToolError("Invalid tool arguments.")
+    clean = {str(k): v for k, v in args.items() if k in tool.params}
+    if tool.writes:
+        from app.policy.engine import gate_tool
+
+        blocked = gate_tool(db, principal, name, clean)
+        if blocked is not None:
+            return blocked
     return scrub_object(tool.run(db, principal, clean))
 
 

@@ -23,6 +23,9 @@ from app.retail.tools import ToolDenied, ToolError
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+pytestmark = pytest.mark.usefixtures("policy_off")
+
+
 API = "/api/v1"
 PW = "Nexus#Demo2026"
 EMAILS = {

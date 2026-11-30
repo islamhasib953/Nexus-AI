@@ -10,6 +10,7 @@ from app.core.auth import Principal, issue_token, require_principal
 from app.core.passwords import hash_password, password_problems, verify_password
 from app.core.roles import ASSIGNABLE_ROLES, CUSTOMER, workspace_for_role
 from app.persistence.models import Customer, User
+from app.policy.rest_actions import enforce_policy
 from app.security.audit import record_audit
 from app.security.validation import is_valid_email
 
@@ -133,7 +134,9 @@ def list_users(admin: Principal = Depends(require_admin), db: Session = Depends(
     return {"items": [user_payload(u) | {"is_active": bool(u.is_active)} for u in users]}
 
 
-@router.post("/admin/users/{user_id}/role")
+@router.post(
+    "/admin/users/{user_id}/role", dependencies=[Depends(enforce_policy("user_role_change"))]
+)
 def change_role(
     user_id: str,
     body: RoleChange,
@@ -166,7 +169,16 @@ class StatusChange(BaseModel):
     is_active: bool
 
 
-@router.post("/admin/users/{user_id}/status")
+@router.post(
+    "/admin/users/{user_id}/status",
+    dependencies=[
+        Depends(
+            enforce_policy(
+                lambda p: "user_reactivate" if p["body"].get("is_active") else "user_deactivate"
+            )
+        )
+    ],
+)
 def set_user_status(
     user_id: str,
     body: StatusChange,
