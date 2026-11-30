@@ -7,8 +7,10 @@ type View = { id: string; role: "user" | "assistant"; content: string; steps?: S
 
 const AGENT_LABEL: Record<string, string> = { guard: "Security", analyzer: "Analyzer", data: "Data", knowledge: "Knowledge", writer: "Writer" };
 
-export default function Chat({ account, conversation, onChanged, onReload }: { account: Account; conversation: ConversationDetail; onChanged: () => void; onReload: () => void }) {
-  const [messages, setMessages] = useState<View[]>([]);
+export default function Chat({ account, conversation, onChanged, onReload }: { account: Account; conversation: ConversationDetail; onChanged: () => void; onReload: () => Promise<void> | void }) {
+  const [live, setLive] = useState<View[]>([]);
+  const messages: View[] = [...conversation.messages.map((m) => ({ id: m.id, role: m.role, content: m.content })), ...live];
+  const setMessages = setLive;
   const [draft, setDraft] = useState("");
   const [runId, setRunId] = useState("");
   const [error, setError] = useState("");
@@ -17,9 +19,8 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
   const bottom = useRef<HTMLDivElement>(null);
   const picker = useRef<HTMLInputElement>(null);
 
-  useEffect(() => { setMessages(conversation.messages.map((m) => ({ id: m.id, role: m.role, content: m.content }))); setError(""); }, [conversation.id, conversation.messages]);
   useEffect(() => { listMyFiles().then((r) => setFiles(r.items)).catch(() => undefined); }, [conversation.id]);
-  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [messages]);
+  useEffect(() => { bottom.current?.scrollIntoView({ behavior: "smooth" }); }, [conversation.messages, live]);
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -27,7 +28,7 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
     if (!content || runId) return;
     setDraft("");
     setError("");
-    setMessages((current) => [...current, { id: "u-pending", role: "user", content }, { id: "a-pending", role: "assistant", content: "", steps: [], pending: true }]);
+    setMessages([{ id: "u-pending", role: "user", content }, { id: "a-pending", role: "assistant", content: "", steps: [], pending: true }]);
     try {
       const run = await createRun(conversation.id, content);
       setRunId(run.id);
@@ -36,11 +37,13 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
         if (type === "message_delta") setMessages((cur) => cur.map((m) => (m.id === "a-pending" ? { ...m, content: m.content + String(data.delta ?? "") } : m)));
         if (type === "run_failed") setError(String(data.reason ?? "The request failed."));
       });
-      onReload();
+      await onReload();
+      setLive([]);
       onChanged();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "Run failed.");
-      onReload();
+      await onReload();
+      setLive([]);
     } finally {
       setRunId("");
     }
@@ -74,11 +77,11 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
     <section className="chat">
       <header className="chat__head">
         <div>
-          <h2>{conversation.title}</h2>
+          <h2 dir="auto">{conversation.title}</h2>
           <p className="muted">{staff ? `${account.role} workspace` : "Customer support"} · replies in your language</p>
         </div>
       </header>
-      <div className="messages" aria-live="polite">
+      <div className="messages" role="log" aria-live="polite" aria-label="Conversation" tabIndex={0}>
         {messages.length === 0 && (
           <div className="empty">
             <h3>How can I help?</h3>
@@ -87,7 +90,7 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
         )}
         {messages.map((m) => (
           <article key={m.id} className={`bubble bubble--${m.role}`}>
-            <span className="bubble__who">{m.role === "user" ? "You" : "Nexus assistant"}</span>
+            <span className="bubble__who" >{m.role === "user" ? "You" : "Nexus assistant"}</span>
             {m.role === "assistant" && m.steps && m.steps.length > 0 && (
               <details className="steps" open={m.pending}>
                 <summary>{m.pending ? "Working…" : "How I answered"}</summary>
@@ -111,8 +114,8 @@ export default function Chat({ account, conversation, onChanged, onReload }: { a
       <form className="composer" onSubmit={send}>
         <input ref={picker} type="file" hidden multiple accept=".pdf,.docx,.txt,.md,.csv,.json,.tsv" onChange={attach} />
         <button type="button" className="btn btn--ghost" onClick={() => picker.current?.click()} disabled={uploading} title="Attach a file. It stays private to you.">{uploading ? "Uploading…" : "Attach"}</button>
-        <textarea dir="auto" rows={1} value={draft} placeholder="Type your message…" disabled={Boolean(runId)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(e as unknown as FormEvent); } }} />
-        {runId ? <button type="button" className="btn" onClick={() => cancelRun(runId)}>Stop</button> : <button className="btn btn--primary" disabled={!draft.trim()}>Send</button>}
+        <textarea dir="auto" aria-label="Message" rows={1} value={draft} placeholder="Type your message…" disabled={Boolean(runId)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(e as unknown as FormEvent); } }} />
+        {runId ? <button type="button" className="btn" onClick={() => { cancelRun(runId).catch(() => setError("Could not stop the run.")); }}>Stop</button> : <button className="btn btn--primary" disabled={!draft.trim()}>Send</button>}
       </form>
     </section>
   );
