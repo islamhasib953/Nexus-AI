@@ -1,18 +1,50 @@
-import { FormEvent, useState } from "react";
-import { approveApproval, cancelApproval, cancelRun, clearAccessToken, Conversation, ConversationDetail, createConversation, createRun, getConversation, getMe, getOperationsOverview, listApprovals, listConversations, login, OperationsOverview, Principal, setAccessToken, streamRun } from "./api/client";
+import { useCallback, useEffect, useState } from "react";
+
+import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, renameConversation } from "./api/client";
+import Admin from "./components/Admin";
+import AuthScreen from "./components/AuthScreen";
+import Chat from "./components/Chat";
+import Sidebar, { Page } from "./components/Sidebar";
 import "./styles.css";
 
 export default function App() {
-  const [principal, setPrincipal] = useState<Principal | null>(null); const [items, setItems] = useState<Conversation[]>([]); const [active, setActive] = useState<ConversationDetail | null>(null); const [draft, setDraft] = useState(""); const [status, setStatus] = useState("Ready"); const [error, setError] = useState(""); const [runId, setRunId] = useState(""); const [approvals, setApprovals] = useState<{ id: string; action_type: string; status: string; expires_at: string }[]>([]); const [operations, setOperations] = useState<OperationsOverview | null>(null); const [showOperations, setShowOperations] = useState(false);
-  const refresh = async () => { const [me, conversations] = await Promise.all([getMe(), listConversations()]); setPrincipal(me); setItems(conversations.items); if (me.workspace === "internal") { const [approvalResult, operationsResult] = await Promise.all([listApprovals(), getOperationsOverview()]); setApprovals(approvalResult.items); setOperations(operationsResult); } };
-  const signIn = async (profile: "internal" | "customer" | "other") => { try { const session = await login(profile); setAccessToken(session.access_token); await refresh(); } catch { setError("Unable to start the development session."); } };
-  const select = async (id: string) => { try { setShowOperations(false); setActive(await getConversation(id)); } catch { setError("Conversation is unavailable."); } };
-  const newConversation = async () => { const conversation = await createConversation("New conversation"); setItems((current) => [conversation, ...current]); await select(conversation.id); };
-  const submit = async (event: FormEvent) => { event.preventDefault(); if (!active || !draft.trim()) return; const content = draft; setDraft(""); setStatus("Starting run"); const optimistic = { ...active, messages: [...active.messages, { id: "pending", role: "user" as const, content, created_at: new Date().toISOString() }, { id: "stream", role: "assistant" as const, content: "", created_at: new Date().toISOString() }] }; setActive(optimistic); try { const run = await createRun(active.id, content); setRunId(run.id); await streamRun(run, (type, data) => { if (type === "message_delta") setActive((current) => current ? { ...current, messages: current.messages.map((message) => message.id === "stream" ? { ...message, content: message.content + String(data.delta ?? "") } : message) } : current); if (type === "run_completed" || type === "run_cancelled") setStatus(String(data.status)); }); await select(active.id); await refresh(); } catch (reason) { setError(reason instanceof Error ? reason.message : "Run failed."); } finally { setRunId(""); } };
-  if (!principal) return <main className="login"><p className="eyebrow">NEXUS-AI / DEVELOPMENT</p><h1>Secure workspace foundation</h1><p>Choose a local development identity.</p><div className="login__actions"><button onClick={() => signIn("internal")}>Internal user</button><button onClick={() => signIn("customer")}>Customer</button><button onClick={() => signIn("other")}>Second user</button></div>{error && <p className="alert">{error}</p>}</main>;
-  const refreshApprovals = async () => setApprovals((await listApprovals()).items);
-  return <main className="workspace"><aside><div><p className="eyebrow">NEXUS-AI</p><strong>{principal.role.replace("_", " ")}</strong><p className="muted">{principal.user_id}</p></div><button className="primary" onClick={newConversation}>+ New conversation</button>{principal.workspace === "internal" && <button className="secondary" onClick={() => { setShowOperations(true); setActive(null); }}>Operations</button>}<nav>{items.map((item) => <button className={active?.id === item.id ? "conversation active" : "conversation"} key={item.id} onClick={() => select(item.id)}>{item.title}</button>)}</nav>{principal.workspace === "internal" && <section className="approvals"><p className="eyebrow">Approvals</p>{approvals.filter((item) => item.status === "pending").map((item) => <div className="approval" key={item.id}><small>{item.action_type}</small><div><button className="secondary" onClick={async () => { await approveApproval(item.id); await refreshApprovals(); }}>Approve</button><button className="secondary" onClick={async () => { await cancelApproval(item.id); await refreshApprovals(); }}>Cancel</button></div></div>)}</section>}<button className="secondary" onClick={() => { clearAccessToken(); setPrincipal(null); setActive(null); setOperations(null); }}>Sign out</button></aside><section className="chat">{showOperations && operations ? <OperationsDashboard overview={operations} /> : <><header><div><p className="eyebrow">{active?.workspace ?? principal.workspace} workspace</p><h1>{active?.title ?? "Choose or create a conversation"}</h1></div><span className="status">{status}</span></header><div className="messages">{active?.messages.map((message) => <article key={message.id} className={`message message--${message.role}`}><span>{message.role === "user" ? "You" : "Nexus-AI"}</span><p>{message.content || "…"}</p></article>)}</div>{error && <p className="alert">{error}</p>}<form onSubmit={submit}><textarea value={draft} onChange={(event) => setDraft(event.target.value)} disabled={!active || Boolean(runId)} placeholder="Ask a question…" /><div><button className="primary" disabled={!active || !draft.trim() || Boolean(runId)}>Send</button>{runId && <button type="button" className="secondary" onClick={() => cancelRun(runId)}>Cancel run</button>}</div></form></>}</section></main>;
-}
+  const [account, setAccount] = useState<Account | null>(null);
+  const [booting, setBooting] = useState(hasToken());
+  const [items, setItems] = useState<Conversation[]>([]);
+  const [active, setActive] = useState<ConversationDetail | null>(null);
+  const [page, setPage] = useState<Page>("chat");
+  const [error, setError] = useState("");
 
-function OperationsDashboard({ overview }: { overview: OperationsOverview }) { const s = overview.summary; return <section className="operations"><header><div><p className="eyebrow">INTERNAL / OPERATIONS</p><h1>Service health</h1></div><span className="status">last {overview.window_hours}h</span></header><div className="operations__grid"><Metric label="Runs" value={String(s.runs_total)} meta={`${(s.run_error_rate * 100).toFixed(1)}% error`} /><Metric label="Queue" value={String(s.queue_depth)} meta={`${s.queue_oldest_seconds}s oldest`} /><Metric label="Cache hits" value={`${(s.cache_hit_rate * 100).toFixed(1)}%`} meta={`${s.routing_latency_avg_ms}ms routing`} /><Metric label="Model cost" value={`$${overview.cost.estimated_usd}`} meta={`${s.tool_calls_total} tool calls`} /></div><h2>Provider circuits</h2><div className="operations__providers">{overview.providers.map((provider) => <div key={provider.provider} className={provider.available ? "provider provider--healthy" : "provider provider--warning"}><strong>{provider.provider}</strong><span>{provider.available ? "available" : "fallback active"}</span><small>{provider.consecutive_failures} recent failures</small></div>)}</div></section>; }
-function Metric({ label, value, meta }: { label: string; value: string; meta: string }) { return <article className="metric"><p className="eyebrow">{label}</p><strong>{value}</strong><small>{meta}</small></article>; }
+  const refreshList = useCallback(async () => { setItems((await listConversations()).items); }, []);
+  const open = useCallback(async (id: string) => { try { setActive(await getConversation(id)); setError(""); } catch { setError("That conversation is unavailable."); } }, []);
+
+  useEffect(() => {
+    if (!hasToken()) return;
+    getAccount().then(setAccount).catch(() => clearAccessToken()).finally(() => setBooting(false));
+  }, []);
+  useEffect(() => {
+    if (!account) return;
+    refreshList().then(async () => { const list = (await listConversations()).items; if (list[0]) await open(list[0].id); }).catch(() => setError("Could not load conversations."));
+  }, [account, refreshList, open]);
+
+  const newChat = async () => { const c = await createConversation(); await refreshList(); await open(c.id); };
+  const signOut = () => { clearAccessToken(); setAccount(null); setActive(null); setItems([]); setPage("chat"); };
+
+  if (booting) return <main className="boot">Loading…</main>;
+  if (!account) return <AuthScreen onSignedIn={setAccount} />;
+  return (
+    <div className="app">
+      <Sidebar account={account} items={items} activeId={active?.id ?? ""} page={page} onPage={setPage} onSelect={open} onNew={newChat}
+        onRename={async (id, title) => { await renameConversation(id, title); await refreshList(); if (active?.id === id) await open(id); }}
+        onDelete={async (id) => { await deleteConversation(id); await refreshList(); if (active?.id === id) { const rest = (await listConversations()).items; if (rest[0]) await open(rest[0].id); else setActive(null); } }}
+        onSignOut={signOut} />
+      <main className="main">
+        {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : active ? (
+          <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} />
+        ) : (
+          <div className="empty empty--page"><h3>Welcome{account.full_name ? `, ${account.full_name.split(" ")[0]}` : ""}</h3><p>Start a new chat to ask about orders, prices or policies.</p><button className="btn btn--primary" onClick={newChat}>Start a chat</button>{error && <p className="alert">{error}</p>}</div>
+        )}
+      </main>
+    </div>
+  );
+}
