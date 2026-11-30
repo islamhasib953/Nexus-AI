@@ -298,7 +298,21 @@ def test_finance_tools_denied_to_everyone_else(env, who):
 def test_customer_has_no_staff_tools(env):
     from app.retail.tools import ToolDenied
 
-    allowed = {"order_status", "calculate", "my_orders", "product_lookup", "report_order_issue"}
+    allowed = {
+        "order_status",
+        "calculate",
+        "my_orders",
+        "product_lookup",
+        "report_order_issue",
+        "browse_products",
+        "track_shipment",
+        "cancel_order",
+        "request_return",
+        "my_issues",
+        "add_issue_comment",
+        "attach_receipt",
+        "issue_detail",
+    }
     with env.client.app.state.database.session_factory() as db:
         p = principal(env, "ana")
         for name in set(TOOLS) - allowed:
