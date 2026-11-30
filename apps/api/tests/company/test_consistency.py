@@ -1,6 +1,5 @@
 """Numbers in the company documents must match the seed data and the policy code."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -108,7 +107,7 @@ def test_return_rules_match_code():
 
 def test_discount_caps_and_quote_validity_match_code():
     caps = tools_sales.DISCOUNT_CAPS
-    pattern = "standard {standard:.0f}%, premium {premium:.0f}%, business {business:.0f}%"
+    pattern = "standard customers {standard:.0f}%, premium {premium:.0f}%, business {business:.0f}%"
     assert pattern.format(**caps) in doc("finance-approval-matrix.md")
     guide = doc("quote-and-discount-guide.md")
     for segment, cap in caps.items():
@@ -144,7 +143,11 @@ def test_refund_limits_agree_across_documents():
         "support-handbook.md", "support-sla-and-templates.md", "returns-and-refunds.md",
     ):  # fmt: skip
         assert "1,500 EGP" in doc(name), name
-    for name in ("finance-approval-matrix.md", "finance-policy.md", "refund-and-escalation-matrix.md"):
+    for name in (
+        "finance-approval-matrix.md",
+        "finance-policy.md",
+        "refund-and-escalation-matrix.md",
+    ):
         assert "5,000 EGP" in doc(name), name
 
 
