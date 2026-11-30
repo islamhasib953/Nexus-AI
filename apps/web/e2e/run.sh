@@ -12,10 +12,11 @@ cd "$ROOT/apps/web"
 npx vite --port 5173 --strictPort > "$WORK/web.log" 2>&1 & WEB=$!
 trap 'kill $API $WEB 2>/dev/null' EXIT
 for i in $(seq 1 60); do curl -sf localhost:5173 >/dev/null && curl -s localhost:8000/ >/dev/null && break; sleep 1; done
-node e2e/run.mjs "$OUT"; CODE=$?
-node e2e/roles.mjs "$OUT"; CODE2=$?
-node e2e/approvals.mjs "$OUT"; CODE3=$?
-[ $CODE2 -eq 0 ] && CODE2=$CODE3
-[ $CODE -ne 0 ] && exit $CODE; CODE=$CODE2
+FAILED=0
+for f in ${SCRIPTS:-run roles approvals features admin ui-polish scenario}; do
+  echo "=== e2e/$f.mjs"
+  node "e2e/$f.mjs" "$OUT" || { echo "FAILED: $f"; FAILED=1; }
+done
+CODE=$FAILED
 echo "logs in $WORK"; tail -5 "$WORK/api.log"
 exit $CODE

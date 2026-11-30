@@ -7,7 +7,7 @@ router is ever registered directly in main.py instead, add prefix="/api/v1" ther
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, Depends, Query
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.orm import Session
 
 from app.api.routes.accounts import require_admin
@@ -75,7 +75,43 @@ def usage(
             AgentExecutionMetric.created_at >= since,
         )
     )
+    by_agent = db.execute(
+        select(
+            AgentExecutionMetric.agent_id,
+            func.count(),
+            func.coalesce(func.sum(AgentExecutionMetric.input_tokens), 0),
+            func.coalesce(func.sum(AgentExecutionMetric.output_tokens), 0),
+            func.coalesce(func.avg(AgentExecutionMetric.duration_ms), 0),
+            func.sum(case((AgentExecutionMetric.status != "completed", 1), else_=0)),
+        )
+        .where(
+            AgentExecutionMetric.organization_id == org,
+            AgentExecutionMetric.created_at >= since,
+        )
+        .group_by(AgentExecutionMetric.agent_id)
+    ).all()
+    daily: dict[str, dict[str, int]] = {}
+    for created, tin, tout in db.execute(
+        select(ModelUsage.created_at, ModelUsage.input_tokens, ModelUsage.output_tokens).where(
+            ModelUsage.organization_id == org, ModelUsage.created_at >= since
+        )
+    ):
+        day = created.date().isoformat()
+        slot = daily.setdefault(day, {"calls": 0, "tokens": 0})
+        slot["calls"] += 1
+        slot["tokens"] += int(tin or 0) + int(tout or 0)
     return {
+        "by_agent": [
+            {
+                "agent": a,
+                "calls": int(c),
+                "tokens": int(i) + int(o),
+                "avg_ms": round(float(ms)),
+                "not_completed": int(bad or 0),
+            }
+            for a, c, i, o, ms, bad in by_agent
+        ],
+        "daily": [{"day": d, **v} for d, v in sorted(daily.items())],
         "window_days": days,
         "generated_at": datetime.now(UTC).isoformat(),
         "model_calls": int(totals[0]),

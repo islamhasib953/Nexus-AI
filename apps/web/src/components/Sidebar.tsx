@@ -3,8 +3,9 @@ import { useState } from "react";
 import { Account, Conversation } from "../api/client";
 import { useI18n } from "../lib/i18n";
 import { roleProfile } from "../lib/roles";
+import NotificationsBell from "./NotificationsBell";
 
-export type Page = "chat" | "admin" | "approvals";
+export type Page = "chat" | "admin" | "approvals" | "desk";
 
 export default function Sidebar({ account, items, loading = false, activeId, page, onPage, onSelect, onNew, onRename, onDelete, onSignOut }: {
   account: Account; items: Conversation[]; loading?: boolean; activeId: string; page: Page; onPage: (p: Page) => void;
@@ -20,11 +21,14 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
   const commit = (id: string) => { const value = title.trim(); if (value) void onRename(id, value); setEditing(""); };
   return (
     <aside className="side" id="sidebar" aria-label="Sidebar">
-      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div></div>
+      <div className="side__brand"><div className="logo logo--sm">N</div><div><strong>Nexus Retail</strong><span className="role">{roleProfile(account.role).label[lang]}</span></div><NotificationsBell onOpenApprovals={account.workspace === "internal" ? () => onPage("approvals") : undefined} /></div>
       <button className="btn btn--primary btn--block" onClick={() => { onPage("chat"); void onNew(); }}>{t("nav.newChat")}</button>
+      <nav className="side__nav" aria-label="Workspace">
+        <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>{t("nav.chat")}</button>
+        <button aria-current={page === "desk" ? "page" : undefined} className={page === "desk" ? "nav nav--on" : "nav"} onClick={() => onPage("desk")}>{t(account.workspace === "internal" ? "nav.queues" : "nav.desk")}</button>
+      </nav>
       {(account.role === "admin" || account.workspace === "internal") && (
-        <nav className="side__nav" aria-label="Sections">
-          <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>{t("nav.chat")}</button>
+        <nav className="side__nav" aria-label="Staff sections">
           <button aria-current={page === "approvals" ? "page" : undefined} className={page === "approvals" ? "nav nav--on" : "nav"} onClick={() => onPage("approvals")}>{t("nav.approvals")}</button>
           {account.role === "admin" && <button aria-current={page === "admin" ? "page" : undefined} className={page === "admin" ? "nav nav--on" : "nav"} onClick={() => onPage("admin")}>{t("nav.admin")}</button>}
         </nav>

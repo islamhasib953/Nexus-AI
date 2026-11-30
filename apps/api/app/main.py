@@ -13,23 +13,29 @@ from app.agents.pipeline import ChatPipeline
 from app.api.routes.a2a import router as a2a_router
 from app.api.routes.accounts import router as accounts_router
 from app.api.routes.admin_policy import router as admin_policy_router
+from app.api.routes.admin_settings import router as admin_settings_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import admin_router as knowledge_admin_router
 from app.api.routes.knowledge import router as knowledge_router
+from app.api.routes.notifications import router as notifications_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tools import router as tools_router
+from app.api.routes.trace import router as trace_router
 from app.api.routes.workspace import router as workspace_router
 from app.api.schemas import ErrorDetail, ErrorEnvelope
 from app.core.auth import OIDCAuthenticator
 from app.core.config import Settings, get_settings
+from app.core.http_limits import BodySizeMiddleware, RateLimitMiddleware
+from app.core.idempotency import IdempotencyMiddleware
 from app.core.logging import configure_logging
 from app.core.middleware import (
     CorrelationIdMiddleware,
     attach_request_state,
     request_id_from_request,
 )
+from app.features.router import router as features_router
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
 from app.policy.rest_actions import ApprovalRequired
@@ -39,6 +45,25 @@ from app.rag.vector_store import QdrantVectorStore
 from app.routing.smart_router import SmartRequestRouter
 from app.tools.defaults import build_tool_registry
 from app.tools.service import ToolExecutionService
+
+MAX_DETAIL_CHARS = 4000
+
+
+def _jsonable(value: object, depth: int = 0) -> object:
+    """Validation errors can carry bytes and exception objects; the envelope must stay JSON."""
+    if depth > 6:
+        return "..."
+    if isinstance(value, str):
+        return value[:MAX_DETAIL_CHARS]
+    if isinstance(value, bytes):
+        return value[:MAX_DETAIL_CHARS].decode("utf-8", "replace")
+    if isinstance(value, bool) or value is None or isinstance(value, (int, float)):
+        return value
+    if isinstance(value, dict):
+        return {str(key): _jsonable(item, depth + 1) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_jsonable(item, depth + 1) for item in value]
+    return str(value)[:MAX_DETAIL_CHARS]
 
 
 def _error_response(
@@ -55,7 +80,7 @@ def _error_response(
             message=message,
             request_id=request_id_from_request(request),
             retryable=retryable,
-            details=details or [],
+            details=[_jsonable(item) for item in (details or [])],
         )
     )
     return JSONResponse(status_code=status_code, content=envelope.model_dump())
@@ -112,6 +137,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         application.state.model_router, application.state.documents
     )
     application.state.tools = ToolExecutionService(build_tool_registry())
+    application.add_middleware(BodySizeMiddleware)
+    application.add_middleware(IdempotencyMiddleware)
+    application.add_middleware(RateLimitMiddleware)
     application.add_middleware(CorrelationIdMiddleware)
     application.add_middleware(
         CORSMiddleware,
@@ -125,13 +153,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(a2a_router)
     application.include_router(contract_router)
     application.include_router(workspace_router)
+    application.include_router(trace_router)
     application.include_router(accounts_router)
     application.include_router(knowledge_router)
     application.include_router(knowledge_admin_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
     application.include_router(admin_policy_router)
+    application.include_router(admin_settings_router)
+    application.include_router(notifications_router)
     application.include_router(operations_router)
+    application.include_router(features_router)
 
     @application.exception_handler(ApprovalRequired)
     async def approval_required_handler(request: Request, exc: ApprovalRequired) -> JSONResponse:

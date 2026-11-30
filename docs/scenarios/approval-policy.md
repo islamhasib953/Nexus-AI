@@ -109,6 +109,7 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | `knowledge_edit` | high | Edit a shared knowledge document | staff_approval (approvers: admin) | - | PATCH /api/v1/admin/knowledge/{document_id} |
 | `knowledge_reindex` | medium | Reindex a shared knowledge document | confirm | - | POST /api/v1/admin/knowledge/{document_id}/reindex |
 | `knowledge_delete` | critical | Delete a shared knowledge document | confirm_staff (approvers: admin) | - | DELETE /api/v1/admin/knowledge/{document_id} |
+| `admin_settings_edit` | medium | Change which model each agent uses, or the approval email notice | confirm | - | PUT /api/v1/admin/agent-settings |
 | `policy_edit` | critical | Edit this policy | confirm_staff (approvers: admin) [self-approval allowed] | - | PUT /api/v1/admin/policy |
 
 ## Write routes that are not gated, and why
@@ -119,6 +120,7 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | POST `/api/v1/admin/knowledge/upload` | adds a new shared document from a file; audited |
 | POST `/api/v1/auth/register` | creates a customer account; role is never client-supplied |
 | POST `/api/v1/auth/login` | authentication |
+| POST `/api/v1/notifications/read` | marks the caller's own notifications as read |
 | POST `/api/v1/auth/dev/session` | development sign-in, refused in production |
 | POST `/api/v1/conversations` | own conversation CRUD |
 | PATCH `/api/v1/conversations/{conversation_id}` | own conversation CRUD |
@@ -136,9 +138,32 @@ admin. Role changes and user deactivation by the only admin otherwise wait for a
 | POST `/api/v1/approvals/{approval_id}/decline` | approval decision |
 | POST `/api/v1/approvals/{approval_id}/cancel` | own approval cancel |
 
+### Round 4: customer and staff features (gated through `run_tool`)
+
+New actions: `exchange_request` (customer confirms), `quote_update`, `quote_send`, `ticket_triage`,
+`shipment_exception_resolve` (defined in `app/policy/defaults_features.py`). These REST routes are
+allowlisted because each one calls a registered chat tool through `run_tool`, so the same gate and
+policy apply. A gated call answers 202 with the approval.
+
+| Route | Reason |
+| --- | --- |
+| POST  | calls chat tool save_address through run_tool, so the approval gate applies (own_data_write) |
+| PATCH  | calls chat tool save_address through run_tool, so the approval gate applies (own_data_write) |
+| DELETE  | calls chat tool delete_address through run_tool, so the approval gate applies (own_data_write) |
+| PUT  | calls chat tool set_preferences through run_tool, so the approval gate applies (own_data_write) |
+| POST  | calls chat tool request_return or request_exchange through run_tool, so the approval gate applies (return_request, exchange_request) |
+| POST  | calls chat tool create_quote through run_tool, so the approval gate applies (quote_update) |
+| POST  | calls chat tool send_quote through run_tool, so the approval gate applies (quote_send) |
+| POST  | calls chat tool set_quote_outcome through run_tool, so the approval gate applies (quote_update) |
+| POST  | calls chat tool triage_ticket through run_tool, so the approval gate applies (ticket_triage) |
+| POST  | calls chat tool update_issue_status through run_tool, so the approval gate applies (issue_update, issue_close) |
+| POST  | calls chat tool resolve_shipment_exception through run_tool, so the approval gate applies (shipment_exception_resolve) |
+| POST  | calls chat tool update_shipment_status through run_tool, so the approval gate applies (shipment_update, shipment_exception) |
+| POST  | calls chat tool decide_refund through run_tool, so the approval gate applies (refund_decision) |
+
 ## Known limits
 
 - Only the default policy text above is in English; approval messages are English for Arabic users.
-- The approvals queue is polled by `GET /api/v1/approvals`; there is no push notification.
+- Notifications: `GET /api/v1/notifications` derives the in-app list from approvals the user can see or requested; the web bell polls it every 30 seconds. There is no push. The optional email notice is a stub: it writes `notification.email_stub` to the audit log and sends nothing.
 - An approved REST action runs with the stored path and body parameters; file uploads are not
   replayable, so admin knowledge upload and add are allowlisted (additive, audited).

@@ -11,8 +11,8 @@ export type Account = {
 export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string };
 export type ToolResult = { tool: string; ok: boolean; data?: Record<string, unknown>; error?: string };
 export type Citation = { title: string; document_id?: string; chunk_index?: number; excerpt?: string };
-export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[] };
-export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; meta?: MessageMeta | null };
+export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[]; run_id?: string };
+export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string; meta?: MessageMeta | null; run_id?: string | null };
 export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
 export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };
@@ -86,7 +86,7 @@ export function errorText(body: unknown, status: number): string {
   return `Request failed (${status})`;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${base}${path}`, { ...init, headers });
@@ -97,7 +97,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
-const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+export const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
 export type Session = { access_token: string; user: Account };
 export const register = (email: string, password: string, full_name: string) => request<Session>("/api/v1/auth/register", json("POST", { email, password, full_name }));
@@ -163,3 +163,31 @@ export async function streamRun(run: Run, onEvent: (type: string, data: Record<s
     }
   }
 }
+
+// Agent collaboration trace (read-only). Same objects stream live as SSE event_type "handoff".
+export type TraceRole = "analyst" | "retriever" | "tool_user" | "responder" | "reviewer";
+export type TraceActor = TraceRole | "guard" | "user";
+export type HandoffKind = "plan" | "tool_request" | "tool_result" | "evidence_request" | "evidence" | "draft" | "revision_request" | "approval" | "final";
+export type Handoff = {
+  sequence: number; round: number; from_role: string; to_role: string; kind: string; summary: string;
+  payload?: Record<string, unknown> | null; model?: string | null; created_at?: string | null;
+};
+export type RunTrace = {
+  run_id: string; status: string; engine?: string;
+  roles: { role: string; model: string | null }[];
+  handoffs: Handoff[];
+  summary?: { handoff_count: number; rounds: number; approved: boolean; sent_back: number; approval_required: boolean };
+};
+export const getRunTrace = (runId: string) => request<RunTrace>(`/api/v1/runs/${encodeURIComponent(runId)}/trace`);
+// Admin features: agent/model settings and approval notifications.
+export type AgentSetting = { agent_role: string; label: string; model_id: string; enabled: boolean; temperature: number | null; max_tokens: number | null };
+export type ModelOption = { id: string; provider: string; test_only: boolean };
+export type AgentSettingsDoc = { agents: AgentSetting[]; models: ModelOption[]; notifications: { email_enabled: boolean; stub: boolean } };
+export type AgentSettingsBody = { agents: { agent_role: string; model_id: string; enabled: boolean; temperature: number | null; max_tokens: number | null }[]; notifications: { email_enabled: boolean } };
+export const getAgentSettings = () => request<AgentSettingsDoc>("/api/v1/admin/agent-settings");
+export const putAgentSettings = (body: AgentSettingsBody) => request<AgentSettingsDoc | ApprovalRequired>("/api/v1/admin/agent-settings", json("PUT", body));
+
+export type AppNotification = { key: string; kind: "approval_needed" | "approval_waiting" | "approval_update"; approval_id: string; status: string; action: string; summary: string; amount: number | null; currency: string | null; expires_at: string; read: boolean };
+export type NotificationsDoc = { unread: number; action_needed: number; items: AppNotification[] };
+export const getNotifications = () => request<NotificationsDoc>("/api/v1/notifications");
+export const markNotificationsRead = (body: { keys?: string[]; all?: boolean }) => request<{ marked: number }>("/api/v1/notifications/read", json("POST", body));

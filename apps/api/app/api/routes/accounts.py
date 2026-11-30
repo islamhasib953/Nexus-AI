@@ -1,6 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -129,9 +129,50 @@ class RoleChange(BaseModel):
 
 
 @router.get("/admin/users")
-def list_users(admin: Principal = Depends(require_admin), db: Session = Depends(get_db)):
-    users = db.scalars(select(User).order_by(User.created_at)).all()
-    return {"items": [user_payload(u) | {"is_active": bool(u.is_active)} for u in users]}
+def list_users(
+    q: str | None = Query(default=None, max_length=80),
+    role: str | None = Query(default=None, max_length=20),
+    is_active: bool | None = None,
+    admin: Principal = Depends(require_admin),
+    db: Session = Depends(get_db),
+):
+    everyone = db.scalars(
+        select(User).where(User.organization_id == admin.organization_id).order_by(User.created_at)
+    ).all()
+    summary = {"total": len(everyone), "inactive": sum(1 for u in everyone if not u.is_active)}
+    summary["by_role"] = {}
+    for u in everyone:
+        summary["by_role"][u.role] = summary["by_role"].get(u.role, 0) + 1
+    users = everyone
+    if q:
+        needle = q.lower()
+        users = [u for u in users if needle in u.email.lower() or needle in u.full_name.lower()]
+    if role:
+        users = [u for u in users if u.role == role]
+    if is_active is not None:
+        users = [u for u in users if bool(u.is_active) == is_active]
+    return {
+        "summary": summary,
+        "items": [
+            user_payload(u)
+            | {
+                "is_active": bool(u.is_active),
+                "created_at": u.created_at.isoformat() if u.created_at else None,
+                "locked": bool(
+                    u.locked_until and u.locked_until.replace(tzinfo=UTC) > datetime.now(UTC)
+                ),
+            }
+            for u in users
+        ],
+    }
+
+
+def org_user(db: Session, user_id: str, admin: Principal) -> User:
+    """The target account, only when it belongs to the admin's own organization."""
+    user = db.get(User, user_id)
+    if user is None or user.organization_id != admin.organization_id:
+        raise HTTPException(status_code=404, detail="User not found.")
+    return user
 
 
 @router.post(
@@ -145,9 +186,7 @@ def change_role(
 ):
     if body.role not in ASSIGNABLE_ROLES:
         raise HTTPException(status_code=422, detail="Unknown role.")
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found.")
+    user = org_user(db, user_id, admin)
     if user.id == admin.user_id and body.role != "admin":
         raise HTTPException(status_code=409, detail="Admins cannot demote themselves.")
     previous = user.role
@@ -185,9 +224,7 @@ def set_user_status(
     admin: Principal = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    user = db.get(User, user_id)
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found.")
+    user = org_user(db, user_id, admin)
     if user.id == admin.user_id:
         raise HTTPException(status_code=409, detail="Admins cannot change their own status.")
     if bool(user.is_active) == body.is_active:

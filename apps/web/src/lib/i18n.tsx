@@ -1,3 +1,4 @@
+import { AR_ADMIN, EN_ADMIN } from "./i18nAdmin";
 import { createContext, ReactNode, useCallback, useContext, useEffect, useMemo, useState } from "react";
 
 export type Lang = "en" | "ar";
@@ -6,6 +7,8 @@ const EN = {
   "nav.newChat": "+ New chat",
   "nav.chat": "Chat",
   "nav.admin": "Admin",
+  "nav.desk": "My desk",
+  "nav.queues": "Work queues",
   "nav.conversations": "Conversations",
   "nav.search": "Search conversations",
   "nav.searchPlaceholder": "Search chats",
@@ -226,6 +229,7 @@ const EN = {
   "pol.err.dup": "Row {n}: duplicate of an earlier rule.",
   "pol.audit": "See the Audit log tab, action policy.update.",
   "pol.roleAny": "Any role",
+  ...EN_ADMIN,
 } as const;
 
 export type Key = keyof typeof EN;
@@ -234,6 +238,8 @@ const AR: Record<Key, string> = {
   "nav.newChat": "+ محادثة جديدة",
   "nav.chat": "المحادثة",
   "nav.admin": "الإدارة",
+  "nav.desk": "مكتبي",
+  "nav.queues": "قوائم العمل",
   "nav.conversations": "المحادثات",
   "nav.search": "ابحث في المحادثات",
   "nav.searchPlaceholder": "ابحث في المحادثات",
@@ -454,6 +460,7 @@ const AR: Record<Key, string> = {
   "pol.err.dup": "الصف {n}: قاعدة مكررة.",
   "pol.audit": "راجع تبويب سجل التدقيق، الإجراء policy.update.",
   "pol.roleAny": "أي دور",
+  ...AR_ADMIN,
 };
 
 const DICT: Record<Lang, Record<Key, string>> = { en: EN, ar: AR };

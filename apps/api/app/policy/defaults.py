@@ -301,6 +301,11 @@ ACTIONS: dict[str, ActionSpec] = {
             )
         ],
     ),
+    "admin_settings_edit": ActionSpec(
+        "medium",
+        "Change which model each agent uses, or the approval email notice",
+        [rule("confirm", note="The admin confirms their own change before it applies.")],
+    ),
 }
 
 # Chat tool -> policy action (a tool may add derived actions at run time, see engine.assess).
@@ -338,6 +343,7 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/admin/knowledge/{document_id}/reindex"): "knowledge_reindex",
     ("DELETE", "/api/v1/admin/knowledge/{document_id}"): "knowledge_delete",
     ("PUT", "/api/v1/admin/policy"): "policy_edit",
+    ("PUT", "/api/v1/admin/agent-settings"): "admin_settings_edit",
 }
 
 # Write routes that are deliberately not gated, with the reason.
@@ -349,6 +355,7 @@ ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/admin/knowledge/upload"): "adds a new shared document from a file; audited",
     ("POST", "/api/v1/auth/register"): "creates a customer account; role is never client-supplied",
     ("POST", "/api/v1/auth/login"): "authentication",
+    ("POST", "/api/v1/notifications/read"): "marks the caller's own notifications as read",
     ("POST", "/api/v1/auth/dev/session"): "development sign-in, refused in production",
     ("POST", "/api/v1/conversations"): "own conversation CRUD",
     ("PATCH", "/api/v1/conversations/{conversation_id}"): "own conversation CRUD",
@@ -369,6 +376,13 @@ ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/approvals/{approval_id}/decline"): "approval decision",
     ("POST", "/api/v1/approvals/{approval_id}/cancel"): "own approval cancel",
 }
+from app.features.routes_policy import ROUTE_ALLOWLIST_FEATURES  # noqa: E402
+
+ROUTE_ALLOWLIST.update(ROUTE_ALLOWLIST_FEATURES)
+
+from app.policy.defaults_features import register as _register_features  # noqa: E402
+
+_register_features(ACTIONS, TOOL_ACTIONS, rule, ActionSpec)
 
 DEFAULT_RULES: list[dict] = [
     {"action": name, **r} for name, spec in ACTIONS.items() for r in spec.rules

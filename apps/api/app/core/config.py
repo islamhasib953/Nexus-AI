@@ -26,6 +26,8 @@ class Settings(BaseSettings):
     model_name: str = "mock-chat"
     llm_primary_model_id: str = "mock-chat"
     llm_fallback_model_ids: str = ""
+    # Per-role model override, e.g. "analyst=groq-qwen3.8-27b,reviewer=groq-gpt-oss-20b"
+    agent_role_models: str = ""
     llm_timeout_seconds: float = Field(default=20.0, gt=0, le=120)
     llm_max_retries: int = Field(default=1, ge=0, le=3)
     llm_tenant_daily_budget_usd: float = Field(default=0.0, ge=0)
@@ -51,6 +53,17 @@ class Settings(BaseSettings):
     rag_backend: Literal["qdrant", "db"] = "qdrant"
     mcp_remote_url: str = ""
     tool_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
+    # HTTP abuse controls (app/core/http_limits.py, app/core/idempotency.py). Per process.
+    http_rate_limit_enabled: bool = True
+    rate_limit_per_minute: int = Field(default=600, ge=1, le=100000)
+    rate_limit_auth_per_minute: int = Field(default=20, ge=1, le=10000)
+    rate_limit_runs_per_minute: int = Field(default=60, ge=1, le=10000)
+    rate_limit_uploads_per_minute: int = Field(default=30, ge=1, le=10000)
+    rate_limit_approvals_per_minute: int = Field(default=60, ge=1, le=10000)
+    max_request_bytes: int = Field(default=12_000_000, ge=1024, le=200_000_000)
+    trust_proxy_headers: bool = False
+    idempotency_enabled: bool = True
+    idempotency_ttl_seconds: int = Field(default=900, ge=1, le=86400)
     rag_chunk_size: int = Field(default=900, ge=200, le=4000)
     rag_default_top_k: int = Field(default=5, ge=1, le=20)
     rag_min_score: float = Field(default=0.12, ge=-1, le=1)
