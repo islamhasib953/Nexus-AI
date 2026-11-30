@@ -1,14 +1,14 @@
 """saved addresses, preferences, quotes, ticket triage, shipment exception log
 
-Revision ID: 0016_customer_staff_features
-Revises: 0015_approval_policy
+Revision ID: 0017_customer_staff_features
+Revises: 0016_admin_settings
 """
 
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0016_customer_staff_features"
-down_revision = "0015_approval_policy"
+revision = "0017_customer_staff_features"
+down_revision = "0016_admin_settings"
 branch_labels = None
 depends_on = None
 
