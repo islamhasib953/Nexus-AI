@@ -1,7 +1,7 @@
 """place_order: the customer purchase tool that makes "buy a watch for 600 EGP" real.
 
 Currency handling is explicit. A product has a price in its own currency (the `currency` column
-when the catalogue has one, otherwise USD, the currency of the seed catalogue). An order is
+when the catalogue has one, otherwise EGP, the company base currency). An order is
 placed in one currency, EGP or USD. When it differs from the product's currency the price is
 converted with the admin-set `egp_per_usd` rate, and the result says so. Thresholds are never
 converted: each rule only sees amounts in its own currency.
@@ -36,7 +36,7 @@ CURRENCY_WORDS = {
 
 
 def product_currency(product: Product) -> str:
-    return (getattr(product, "currency", None) or "USD").upper()
+    return (getattr(product, "currency", None) or "EGP").upper()
 
 
 def convert(amount: float, source: str, target: str, egp_per_usd: float) -> float:
@@ -114,6 +114,12 @@ def quote_order(db: Session, principal: Principal, args: dict) -> dict:
     currency = currency or (own if own in SUPPORTED_CURRENCIES else "EGP")
     rate = settings_store.egp_per_usd(db, principal.organization_id)
     unit = round(convert(product.price, own, currency, rate), 2)
+    total = round(unit * quantity, 2)
+    if expected_value is not None and total > expected_value + 0.005:
+        raise ToolError(
+            f"The price is {total:.2f} {currency}, above the {expected_value:.2f} {currency} "
+            "you expected. Nothing was ordered."
+        )
     return {
         "product": product,
         "sku": product.sku,
@@ -121,7 +127,7 @@ def quote_order(db: Session, principal: Principal, args: dict) -> dict:
         "quantity": quantity,
         "currency": currency,
         "unit_price": unit,
-        "total": round(unit * quantity, 2),
+        "total": total,
         "product_currency": own,
         "converted": own != currency,
         "rate": rate if own != currency else None,
@@ -144,12 +150,6 @@ def place_order(db, principal, args):
     quote = quote_order(db, principal, args)
     product: Product = quote["product"]
     customer = _own_customer(db, principal)
-    expected = quote["expected_total"]
-    if expected is not None and quote["total"] > expected + 0.005:
-        raise ToolError(
-            f"The price is now {quote['total']:.2f} {quote['currency']}, above the "
-            f"{expected:.2f} {quote['currency']} you expected. Nothing was ordered."
-        )
     if product.stock < quote["quantity"]:
         raise ToolError(f"Only {product.stock} of {product.name} in stock. Nothing was ordered.")
     product.stock -= quote["quantity"]

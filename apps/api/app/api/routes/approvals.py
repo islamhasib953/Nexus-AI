@@ -62,7 +62,7 @@ def view(row: Approval, principal: Principal) -> dict:
             "currency": payload["currency"],
             "threshold": payload["threshold"],
             "approver_roles": payload["approver_roles"],
-            "can_act": bool(stage) and open_now,
+            "can_act": open_now and stage == service.needed_stage(row, payload),
             "acts_as": stage,
         }
     return out

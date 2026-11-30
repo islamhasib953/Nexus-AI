@@ -28,6 +28,7 @@ ROLES: dict[str, frozenset[str]] = {
     "user_reactivate": frozenset({"admin"}),
     "knowledge_edit": frozenset({"admin"}),
     "knowledge_reindex": frozenset({"admin"}),
+    "knowledge_delete": frozenset({"admin"}),
     "policy_edit": frozenset({"admin"}),
 }
 
@@ -66,6 +67,15 @@ def _knowledge(edit: bool):
     return run
 
 
+def _knowledge_delete(request, db, principal, params):
+    from app.api.routes import knowledge
+
+    knowledge.admin_delete(
+        params["path"]["document_id"], principal, request.app.state.documents, db
+    )
+    return {"deleted": params["path"]["document_id"]}
+
+
 def _policy(request, db, principal, params):
     from app.api.routes import admin_policy
 
@@ -78,6 +88,7 @@ EXECUTORS: dict[str, Callable] = {
     "user_reactivate": _status,
     "knowledge_edit": _knowledge(True),
     "knowledge_reindex": _knowledge(False),
+    "knowledge_delete": _knowledge_delete,
     "policy_edit": _policy,
 }
 

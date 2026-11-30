@@ -9,6 +9,7 @@ from app.api.routes.accounts import require_admin
 from app.core.auth import Principal, require_principal
 from app.core.roles import knowledge_scopes_for
 from app.persistence.models import Document
+from app.policy.rest_actions import enforce_policy
 from app.rag.extract import UnsupportedFile, extract_text
 from app.rag.service import DocumentService, is_valid_shared_scope, workspace_for_scope
 from app.security.audit import record_audit
@@ -270,7 +271,9 @@ async def admin_upload(
     )
 
 
-@admin_router.delete("/{document_id}", status_code=204)
+@admin_router.delete(
+    "/{document_id}", status_code=204, dependencies=[Depends(enforce_policy("knowledge_delete"))]
+)
 def admin_delete(
     document_id: str,
     admin: Principal = Depends(require_admin),

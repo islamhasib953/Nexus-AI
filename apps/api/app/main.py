@@ -139,6 +139,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
+        if isinstance(exc.detail, dict):  # structured detail (approval status, old/new price)
+            return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
         code = "not_found" if exc.status_code == 404 else "http_error"
         return _error_response(request, exc.status_code, code, str(exc.detail))
 

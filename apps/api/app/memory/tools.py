@@ -296,6 +296,40 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     return scrub_object(tool.run(db, principal, clean))
 
 
+_BUY = re.compile(
+    r"(?:\b(?:buy|purchase)\b|اشتري|أشتري|اشتريلي|عايز اشتري|عاوز اشتري)\s+"
+    r"(?:(\d{1,2})\s+)?(?:(?:a|an|the|some|one)\s+)?"
+    r"(.+?)(?=\s+(?:for|at|worth|under|ب|بـ|بسعر)\s*(?:about\s+)?\$?\d|\s+and\b|[.,!?؟]|$)"
+    r"(?:\s+(?:for|at|worth|under|ب|بـ|بسعر)\s*(?:about\s+)?\$?(\d[\d,]*(?:\.\d+)?)\s*([^\s.,!?]+)?)?",
+    re.I,
+)
+_CURRENCY_WORDS = {
+    "egp": "EGP",
+    "le": "EGP",
+    "جنيه": "EGP",
+    "usd": "USD",
+    "$": "USD",
+    "dollars": "USD",
+}
+
+
+def plan_buy_call(text: str) -> dict | None:
+    """'buy a watch for 600 EGP' -> a place_order call. The dispatcher still gates it."""
+    m = _BUY.search(text.strip())
+    if not m:
+        return None
+    qty, product, price, cur = m.groups()
+    args: dict = {"product": product.strip(" ,"), "quantity": int(qty) if qty else 1}
+    if price:
+        args["expected_total"] = price.replace(",", "")
+        word = (cur or "").lower()
+        if "$" in text and not cur:
+            args["currency"] = "USD"
+        elif word in _CURRENCY_WORDS:
+            args["currency"] = _CURRENCY_WORDS[word]
+    return {"name": "place_order", "arguments": args}
+
+
 def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
     """Rule-based tool planning for the memory tools (used when no live model is available)."""
     low = text.lower()
@@ -310,6 +344,9 @@ def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
     m = _SEARCH_NAME.match(text)
     if m and "web_search" in allowed:
         calls.append({"name": "web_search", "arguments": {"query": m.group(1).strip()}})
+    buy = plan_buy_call(text)
+    if buy and "place_order" in allowed:
+        calls.append(buy)
     if number and role == "finance" and re.search(r"refund|invoice", low):
         calls.append({"name": "finance_order_view", "arguments": {"order_number": number}})
     return [c for c in calls if c["name"] in allowed]

@@ -269,7 +269,7 @@ def test_customer_return_flow_and_rules(w):
         "ana", "request_return", order_number=number, reason="keys are too loud", condition="opened"
     )
     assert (
-        out["restocking_fee_pct"] == 10 and out["return_shipping_usd"] == 6.99 and out["message_ar"]
+        out["restocking_fee_pct"] == 10 and out["return_shipping_egp"] == 99.0 and out["message_ar"]
     )
     with pytest.raises(ToolError, match="already open"):
         w.run("ana", "request_return", order_number=number, reason="again")
@@ -297,7 +297,7 @@ def test_return_negative_cases(w):
             order_number=mid,
             reason="dead on arrival",
             condition="defective",
-        )["return_shipping_usd"]
+        )["return_shipping_egp"]
         == 0
     )
     ok = w.order(status="delivered", delivered_days_ago=2)

@@ -198,6 +198,14 @@ def may_act(principal: Principal, approval: Approval, payload: dict) -> str | No
     return None
 
 
+def needed_stage(approval: Approval, payload: dict) -> str:
+    """Who must approve next: the requester confirms, or a named staff approver decides."""
+    mode = payload["mode"]
+    if mode == "confirm" or (mode == "confirm_staff" and approval.status == "pending"):
+        return "requester"
+    return "approver"
+
+
 def _audit(db, principal, approval, action, outcome, details=None):
     record_audit(
         db,
@@ -260,6 +268,10 @@ def decide(db: Session, request, principal: Principal, approval_id: str, verb: s
         _audit(db, principal, approval, "approval.refused", "denied", {"verb": verb})
         db.commit()
         raise HTTPException(status_code=403, detail="You cannot decide this approval.")
+    if verb == "approve" and role != needed_stage(approval, payload):
+        _audit(db, principal, approval, "approval.refused", "denied", {"verb": verb})
+        db.commit()
+        raise HTTPException(status_code=403, detail="You cannot approve this request.")
     now = datetime.now(UTC)
     if approval.status in OPEN_STATUSES and aware(approval.expires_at) <= now:
         _fail(db, principal, approval, "expired", 409, "The approval expired.")
@@ -334,6 +346,10 @@ def _execute(db: Session, request, approver: Principal, approval: Approval, payl
         )
     except (ToolError, ToolDenied) as error:
         result, content, status = {"error": str(error)}, f"It could not be done: {error}", "failed"
+    except Exception:  # never leave an approval stuck in "executing"
+        db.rollback()
+        approval = db.get(Approval, approval.id)
+        result, content, status = {"error": "Unexpected error."}, "It could not be done.", "failed"
     db.add(
         ApprovalExecution(
             approval_id=approval.id,

@@ -336,11 +336,17 @@ ROUTE_ACTIONS: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/admin/users/{user_id}/status"): "user_deactivate",
     ("PATCH", "/api/v1/admin/knowledge/{document_id}"): "knowledge_edit",
     ("POST", "/api/v1/admin/knowledge/{document_id}/reindex"): "knowledge_reindex",
+    ("DELETE", "/api/v1/admin/knowledge/{document_id}"): "knowledge_delete",
     ("PUT", "/api/v1/admin/policy"): "policy_edit",
 }
 
 # Write routes that are deliberately not gated, with the reason.
 ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
+    (
+        "POST",
+        "/api/v1/admin/knowledge",
+    ): "adds a new shared document; changes nothing existing, audited",
+    ("POST", "/api/v1/admin/knowledge/upload"): "adds a new shared document from a file; audited",
     ("POST", "/api/v1/auth/register"): "creates a customer account; role is never client-supplied",
     ("POST", "/api/v1/auth/login"): "authentication",
     ("POST", "/api/v1/auth/dev/session"): "development sign-in, refused in production",

@@ -169,7 +169,7 @@ def product_lookup(db, principal, args):
             "name": p.name,
             "category": p.category,
             "price": p.price,
-            "currency": "USD",
+            "currency": "EGP",
             "in_stock": p.stock > 0,
         }
         if principal.role in {"sales", "logistics", "admin", "support"}:

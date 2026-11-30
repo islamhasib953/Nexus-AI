@@ -482,7 +482,7 @@ class WriterAgent:
             "Never invent contact details (emails, phone numbers, opening hours, addresses), prices or totals that are not in DATA/KNOWLEDGE; "
             "if asked how to contact support and KNOWLEDGE has no contact details, say to use the in-app chat or report an order issue here. "
             "Quote totals and counts exactly as given in DATA; never add numbers up yourself. "
-            "All money is in the currency given in DATA (USD by default); never convert it or name another currency, in any language. "
+            "All money is in the currency given in DATA (EGP by default); never convert it or name another currency, in any language. "
             "Tool results always belong to the signed-in user: never attribute them to another person or email the user asked about.\n"
             f"User role: {ctx.principal.role}\n"
             f"Input security note: {'the user included a secret which was removed; tell them not to share secrets' if ctx.input_findings else 'none'}\n"
@@ -524,6 +524,8 @@ class WriterAgent:
 
 
 def _render_tool(name: str, data: dict, ar: bool) -> str:
+    if data.get("status") in ("approval_required", "placed") and data.get("message"):
+        return str(data["message"])  # the policy gate's own wording; the model must not reword it
     if name == "order_status":
         o = data["order"]
         lines = [f"Order {o['order_number']}: {o['status']} (placed {o['placed_at']})"]
@@ -606,7 +608,7 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
             f"- {r['title']}: {r['snippet']} ({r['url']})" for r in data["results"]
         )
     if name == "customer_balance":
-        lines = [f"{data['customer']}: outstanding balance {data['outstanding_balance']} USD"]
+        lines = [f"{data['customer']}: outstanding balance {data['outstanding_balance']} EGP"]
         lines += [
             f"- {i['invoice']}: {i['amount']} billed, {i['outstanding']} outstanding ({i['status']}, due {i['due']})"
             for i in data["invoices"]
@@ -616,12 +618,12 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
         c = data["customer"]
         s = f"{c['name']} <{c['email']}>, {c['city']}, segment {c['segment']}, {c['orders_count']} orders."
         if "lifetime_spend" in c:
-            s += f" Lifetime spend {c['lifetime_spend']} USD."
+            s += f" Lifetime spend {c['lifetime_spend']} EGP."
         return s
     if name == "revenue_summary":
         return (
             "Revenue summary: orders "
-            + f"{data['orders_value']}, invoiced {data['invoiced']}, collected {data['collected']}, outstanding {data['outstanding']} USD."
+            + f"{data['orders_value']}, invoiced {data['invoiced']}, collected {data['collected']}, outstanding {data['outstanding']} EGP."
         )
     for key in ("orders", "invoices", "issues", "shipments", "low_stock"):
         if key in data:
