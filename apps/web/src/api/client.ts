@@ -17,14 +17,29 @@ export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
 export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };
 export type AdminUser = Account & { is_active: boolean };
-export type ApprovalMode = "self_confirm" | "staff_approval";
+export type ApprovalMode = "auto" | "confirm" | "staff_approval" | "confirm_staff" | "deny";
+export const MODES: ApprovalMode[] = ["auto", "confirm", "staff_approval", "confirm_staff", "deny"];
 export type Approval = {
-  id: string; action_type: string; status: string; expires_at: string;
-  mode?: ApprovalMode; summary?: string; amount?: number | string; currency?: string; reason?: string; requested_by?: string; requested_by_name?: string;
+  id: string; action_type: string; status: string; expires_at: string; requested_by?: string; mine?: boolean;
+  // Policy approvals only:
+  summary?: string; action?: string; mode?: ApprovalMode; amount?: number | string | null; currency?: string; threshold?: number;
+  approver_roles?: string[]; can_act?: boolean; acts_as?: "requester" | "approver" | null;
 };
-export type ApprovalDecision = { status: string; result?: Record<string, unknown> };
-export type PolicyMode = "self_confirm" | "staff_approval" | "none";
-export type PolicyRule = { action: string; role: string; currency: string; threshold: number; mode: PolicyMode };
+export type ApprovalDecision = { status: string; result?: Record<string, unknown>; awaiting?: string; replay?: boolean };
+// What a gated tool or REST route answers (tool_result data, or a 202 body).
+export type ApprovalRequired = {
+  status: "approval_required"; approval_id: string; action?: string; summary?: string; amount?: number | string | null; currency?: string;
+  threshold?: number; mode?: ApprovalMode; expires_at?: string; message?: string;
+};
+export const isApprovalRequired = (v: unknown): v is ApprovalRequired =>
+  typeof v === "object" && v !== null && (v as { status?: unknown }).status === "approval_required" && typeof (v as { approval_id?: unknown }).approval_id === "string";
+export type PolicyRule = {
+  id?: string; action: string; roles: string[]; currency: string; threshold: number; mode: ApprovalMode; approver_roles: string[];
+  allow_self_approval: boolean; enabled: boolean; description: string; updated_by?: string | null; updated_at?: string | null;
+  [extra: string]: unknown;
+};
+export type PolicySettings = { egp_per_usd?: number; [extra: string]: unknown };
+export type PolicyDoc = { rules: PolicyRule[]; settings: PolicySettings; [extra: string]: unknown };
 export type OperationsOverview = {
   generated_at: string;
   window_hours: number;
@@ -55,14 +70,29 @@ export class ApiError extends Error {
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
 
+// FastAPI errors: detail is a string (our 4xx), an object {status, reason, ...} (approval 409s) or a list of validation items (422).
+export function errorText(body: unknown, status: number): string {
+  const b = body as { error?: { message?: unknown }; detail?: unknown } | null;
+  const detail = b?.error?.message ?? b?.detail;
+  if (typeof detail === "string" && detail) return detail;
+  if (Array.isArray(detail)) {
+    const parts = detail.map((d) => (typeof d === "string" ? d : typeof d?.msg === "string" ? `${Array.isArray(d.loc) ? `${d.loc.filter((x: unknown) => x !== "body").join(".")}: ` : ""}${d.msg}` : "")).filter(Boolean);
+    if (parts.length) return parts.join("; ");
+  }
+  if (detail && typeof detail === "object") {
+    const reason = (detail as { reason?: unknown }).reason;
+    if (typeof reason === "string" && reason) return reason;
+  }
+  return `Request failed (${status})`;
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json", ...(init.headers as Record<string, string>) };
   if (token) headers.Authorization = `Bearer ${token}`;
   const response = await fetch(`${base}${path}`, { ...init, headers });
   if (!response.ok) {
     const body = await response.json().catch(() => null);
-    const detail = body?.error?.message ?? body?.detail;
-    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${response.status})`, response.status);
+    throw new ApiError(errorText(body, response.status), response.status);
   }
   if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
@@ -92,7 +122,7 @@ export function uploadMyFile(file: File, conversationId?: string) {
 export const deleteMyFile = (id: string) => request<void>(`/api/v1/knowledge/documents/${id}`, { method: "DELETE" });
 
 export const adminListUsers = () => request<{ items: AdminUser[] }>("/api/v1/admin/users");
-export const adminSetRole = (userId: string, role: string) => request<Account>(`/api/v1/admin/users/${userId}/role`, json("POST", { role }));
+export const adminSetRole = (userId: string, role: string) => request<Account | ApprovalRequired>(`/api/v1/admin/users/${userId}/role`, json("POST", { role }));
 export const adminListKnowledge = () => request<{ items: KnowledgeDoc[] }>("/api/v1/admin/knowledge");
 export const adminAddKnowledge = (scope: string, title: string, content: string) => request<KnowledgeDoc>("/api/v1/admin/knowledge", json("POST", { scope, title, content }));
 export function adminUploadKnowledge(scope: string, file: File) {
@@ -101,16 +131,17 @@ export function adminUploadKnowledge(scope: string, file: File) {
   form.append("file", file);
   return request<KnowledgeDoc>("/api/v1/admin/knowledge/upload", { method: "POST", body: form });
 }
-export const adminDeleteKnowledge = (id: string) => request<void>(`/api/v1/admin/knowledge/${id}`, { method: "DELETE" });
+export const adminDeleteKnowledge = (id: string) => request<void | ApprovalRequired>(`/api/v1/admin/knowledge/${id}`, { method: "DELETE" });
 export const listApprovals = () => request<{ items: Approval[] }>("/api/v1/approvals");
 export const approveApproval = (id: string) => request<ApprovalDecision>(`/api/v1/approvals/${encodeURIComponent(id)}/approve`, { method: "POST" });
 export const declineApproval = (id: string) => request<ApprovalDecision>(`/api/v1/approvals/${encodeURIComponent(id)}/decline`, { method: "POST" });
-// GET may answer {rules}, {items} or a bare array; PUT sends {rules}.
-export async function getPolicy(): Promise<PolicyRule[]> {
-  const body = await request<PolicyRule[] | { rules?: PolicyRule[]; items?: PolicyRule[] }>("/api/v1/admin/policy");
-  return Array.isArray(body) ? body : body.rules ?? body.items ?? [];
+// GET returns {rules, settings, actions, modes}; PUT takes {rules, settings} and answers 202 approval_required (the edit is itself gated) or the saved policy.
+export async function getPolicy(): Promise<PolicyDoc> {
+  const body = await request<PolicyRule[] | Partial<PolicyDoc>>("/api/v1/admin/policy");
+  if (Array.isArray(body)) return { rules: body, settings: {} };
+  return { ...body, rules: body.rules ?? [], settings: body.settings ?? {} };
 }
-export const putPolicy = (rules: PolicyRule[]) => request<unknown>("/api/v1/admin/policy", json("PUT", { rules }));
+export const putPolicy = (rules: PolicyRule[], settings: PolicySettings) => request<PolicyDoc | ApprovalRequired>("/api/v1/admin/policy", json("PUT", { rules, settings }));
 export const getOperationsOverview = () => request<OperationsOverview>("/api/v1/operations/overview");
 
 export async function streamRun(run: Run, onEvent: (type: string, data: Record<string, unknown>) => void) {

@@ -207,3 +207,11 @@ code{background:var(--amber-soft);padding:1px 5px;border-radius:3px;font-family:
 @media (max-width:700px){.approval__actions .btn{flex:1;min-height:44px}.card--approval{max-width:none}}
 .approvals td small{display:block;color:var(--muted)}
 .policy__table select{min-width:150px}
+.approval__hint{margin:10px 0 0;font-size:13px;color:var(--muted)}
+.notice--pending{border-inline-start:4px solid var(--amber,#b7791f)}
+.approvals__wait{display:block;color:var(--muted)}
+.policy__rate{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:8px 0 14px}
+.policy__rate input{width:96px}
+.policy__off input,.policy__off select{opacity:.6}
+.policy__table input[type=checkbox]{min-width:0;width:18px;height:18px}
+.policy__table td:first-child input{min-width:210px}.policy__table select{min-width:190px}.policy__table td:nth-child(2) input{min-width:130px}

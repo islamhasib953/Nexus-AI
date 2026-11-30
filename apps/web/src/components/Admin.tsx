@@ -1,8 +1,9 @@
 import { ChangeEvent, FormEvent, useCallback, useEffect, useState } from "react";
 
+import ApprovalNotice from "./ApprovalNotice";
 import PolicyEditor from "./PolicyEditor";
 import { useI18n } from "../lib/i18n";
-import { adminAddKnowledge, adminDeleteKnowledge, adminListKnowledge, adminListUsers, adminSetRole, adminUploadKnowledge, AdminUser, AUDIENCES, getOperationsOverview, KnowledgeDoc, OperationsOverview, ROLES } from "../api/client";
+import { adminAddKnowledge, adminDeleteKnowledge, adminListKnowledge, adminListUsers, adminSetRole, adminUploadKnowledge, AdminUser, ApprovalRequired, AUDIENCES, errorText, getOperationsOverview, isApprovalRequired, KnowledgeDoc, OperationsOverview, ROLES } from "../api/client";
 
 type Tab = "users" | "knowledge" | "audit" | "usage" | "health" | "policy";
 
@@ -32,25 +33,21 @@ async function adminFetch<T>(path: string, init?: RequestInit): Promise<T> {
   if (init?.body) headers["Content-Type"] = "application/json";
   const response = await fetch(`${apiBase}${path}`, { ...init, headers });
   if (!response.ok) {
-    let message = `Request failed (${response.status})`;
-    try {
-      const body = await response.json();
-      if (typeof body?.detail === "string") message = body.detail;
-    } catch { /* keep the status message */ }
-    throw new Error(message);
+    const body = await response.json().catch(() => null);
+    throw new Error(errorText(body, response.status));
   }
   if (response.status === 204) return undefined as T;
   return (await response.json()) as T;
 }
 
 const setUserActive = (userId: string, isActive: boolean) =>
-  adminFetch<AdminUser & { changed: boolean }>(`/api/v1/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ is_active: isActive }) });
+  adminFetch<(AdminUser & { changed: boolean }) | ApprovalRequired>(`/api/v1/admin/users/${userId}/status`, { method: "POST", body: JSON.stringify({ is_active: isActive }) });
 const getAuditLog = (action: string) =>
   adminFetch<{ items: AuditEntry[] }>(`/api/v1/admin/audit${action ? `?action=${encodeURIComponent(action)}` : ""}`);
 const getUsage = (days: number) => adminFetch<UsageReport>(`/api/v1/admin/usage?days=${days}`);
 const getKnowledgeDoc = (id: string) => adminFetch<KnowledgeDetail>(`/api/v1/admin/knowledge/${id}`);
 const editKnowledgeDoc = (id: string, patch: { title?: string; content?: string }) =>
-  adminFetch<KnowledgeDoc>(`/api/v1/admin/knowledge/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
+  adminFetch<KnowledgeDoc | ApprovalRequired>(`/api/v1/admin/knowledge/${id}`, { method: "PATCH", body: JSON.stringify(patch) });
 const reindexKnowledgeDoc = (id: string) =>
   adminFetch<KnowledgeDoc>(`/api/v1/admin/knowledge/${id}/reindex`, { method: "POST" });
 
@@ -89,22 +86,30 @@ function Users({ selfId }: { selfId: string }) {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<ApprovalRequired | null>(null);
   const load = useCallback(() => adminListUsers().then((r) => setUsers(r.items)).catch((e) => setMessage(String(e.message))).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
   const change = async (user: AdminUser, role: string) => {
-    try { await adminSetRole(user.user_id, role); setMessage(`${user.email} is now ${role}.`); await load(); } catch (e) { setMessage(err(e, "Failed.")); }
+    setPending(null);
+    try {
+      const res = await adminSetRole(user.user_id, role);
+      if (isApprovalRequired(res)) { setMessage(""); setPending(res); } else setMessage(`${user.email} is now ${role}.`);
+      await load();
+    } catch (e) { setMessage(err(e, "Failed.")); }
   };
   const toggle = async (user: AdminUser) => {
     try {
       const next = !user.is_active;
-      await setUserActive(user.user_id, next);
-      setMessage(`${user.email} ${next ? "reactivated" : "deactivated"}.`);
+      setPending(null);
+      const res = await setUserActive(user.user_id, next);
+      if (isApprovalRequired(res)) { setMessage(""); setPending(res); } else setMessage(`${user.email} ${next ? "reactivated" : "deactivated"}.`);
       await load();
     } catch (e) { setMessage(err(e, "Failed.")); }
   };
   return (
     <div className="panel">
       {message && <p className="notice" role="status">{message}</p>}
+      {pending && <ApprovalNotice info={pending} />}
       {loading && <p className="muted" role="status">Loading users…</p>}
       <div className="table-wrap"><table className="table">
         <thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th /></tr></thead>
@@ -139,6 +144,7 @@ function Knowledge() {
   const [content, setContent] = useState("");
   const [editing, setEditing] = useState<KnowledgeDoc | null>(null);
   const [message, setMessage] = useState("");
+  const [pending, setPending] = useState<ApprovalRequired | null>(null);
   const [loading, setLoading] = useState(true);
   const load = useCallback(() => adminListKnowledge().then((r) => setDocs(r.items)).catch((e) => setMessage(String(e.message))).finally(() => setLoading(false)), []);
   useEffect(() => { void load(); }, [load]);
@@ -150,7 +156,13 @@ function Knowledge() {
   const saveEdit = async (event: FormEvent) => {
     event.preventDefault();
     if (!editing) return;
-    try { const doc = await editKnowledgeDoc(editing.id, { title, content }); setMessage(`Updated "${doc.title}" (v${doc.version}, re-indexed).`); reset(); await load(); } catch (e) { setMessage(err(e, "Update failed.")); }
+    setPending(null);
+    try {
+      const doc = await editKnowledgeDoc(editing.id, { title, content });
+      if (isApprovalRequired(doc)) { setMessage(""); setPending(doc); } else setMessage(`Updated "${doc.title}" (v${doc.version}, re-indexed).`);
+      reset();
+      await load();
+    } catch (e) { setMessage(err(e, "Update failed.")); }
   };
   const startEdit = async (doc: KnowledgeDoc) => {
     try {
@@ -171,6 +183,7 @@ function Knowledge() {
   return (
     <div className="panel">
       {message && <p className="notice" role="status">{message}</p>}
+      {pending && <ApprovalNotice info={pending} />}
       <form onSubmit={editing ? saveEdit : add} className="kb-form">
         <label>Who can use it
           <select value={scope} disabled={editing !== null} onChange={(e) => setScope(e.target.value)}>{AUDIENCES.map((a) => <option key={a.value} value={a.value}>{a.label}</option>)}</select>
@@ -202,7 +215,7 @@ function Knowledge() {
               <td className="row">
                 <button className="link" aria-label={`Edit ${d.title}`} onClick={() => startEdit(d)}>Edit</button>
                 <button className="link" aria-label={`Re-index ${d.title}`} onClick={() => reindex(d)}>Re-index</button>
-                <button className="link link--danger" aria-label={`Delete ${d.title}`} onClick={async () => { try { await adminDeleteKnowledge(d.id); await load(); } catch (e) { setMessage(err(e, "Delete failed.")); } }}>Delete</button>
+                <button className="link link--danger" aria-label={`Delete ${d.title}`} onClick={async () => { setPending(null); try { const res = await adminDeleteKnowledge(d.id); if (isApprovalRequired(res)) { setMessage(""); setPending(res); } await load(); } catch (e) { setMessage(err(e, "Delete failed.")); } }}>Delete</button>
               </td></tr>
           ))}
         </tbody>

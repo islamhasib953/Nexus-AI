@@ -95,19 +95,35 @@ describe("approval and policy calls", () => {
     await client.listApprovals();
     expect(f.mock.calls[2][0]).toContain("/api/v1/approvals");
   });
-  it("reads policy in any of its shapes and sends rules with PUT", async () => {
-    const rule = { action: "x", role: "customer", currency: "EGP", threshold: 1, mode: "none" as const };
+  it("reads the policy document and sends rules and settings with PUT", async () => {
+    const rule = { id: "r1", action: "x", roles: ["*"], currency: "EGP", threshold: 1, mode: "confirm" as const, approver_roles: [], allow_self_approval: false, enabled: true, description: "", future_field: 7 };
+    ok({ rules: [rule], settings: { egp_per_usd: 50 }, actions: [{ action: "x" }], modes: ["auto"] });
+    expect(await client.getPolicy()).toMatchObject({ rules: [rule], settings: { egp_per_usd: 50 }, actions: [{ action: "x" }] });
     ok([rule]);
-    expect(await client.getPolicy()).toEqual([rule]);
-    ok({ rules: [rule] });
-    expect(await client.getPolicy()).toEqual([rule]);
-    ok({ items: [rule] });
-    expect(await client.getPolicy()).toEqual([rule]);
+    expect(await client.getPolicy()).toEqual({ rules: [rule], settings: {} });
     ok({});
-    expect(await client.getPolicy()).toEqual([]);
-    const f = ok({});
-    await client.putPolicy([rule]);
-    expect(f.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify({ rules: [rule] }) });
+    expect(await client.getPolicy()).toEqual({ rules: [], settings: {} });
+    const f = ok({ rules: [rule], settings: { egp_per_usd: 55 } });
+    await client.putPolicy([rule], { egp_per_usd: 55 });
+    expect(f.mock.calls[0][1]).toMatchObject({ method: "PUT", body: JSON.stringify({ rules: [rule], settings: { egp_per_usd: 55 } }) });
+  });
+  it("returns the 202 approval_required body from a gated PUT", async () => {
+    const body = { status: "approval_required", approval_id: "ap1", mode: "confirm_staff", summary: "policy edit" };
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify(body), { status: 202 }));
+    const res = await client.putPolicy([], {});
+    expect(client.isApprovalRequired(res)).toBe(true);
+    expect(client.isApprovalRequired({ status: "approval_required" })).toBe(false);
+    expect(client.isApprovalRequired(null)).toBe(false);
+    expect(client.isApprovalRequired({ status: "ok", approval_id: "x" })).toBe(false);
+  });
+  it("turns 422, object and string details into readable text", () => {
+    expect(client.errorText({ detail: "approver_roles must be staff roles." }, 422)).toBe("approver_roles must be staff roles.");
+    expect(client.errorText({ detail: [{ loc: ["body", "rules", 0, "mode"], msg: "Field required" }, "plain"] }, 422)).toBe("rules.0.mode: Field required; plain");
+    expect(client.errorText({ detail: [{ msg: "bad" }] }, 422)).toBe("bad");
+    expect(client.errorText({ detail: { status: "invalid", reason: "The amount changed." } }, 409)).toBe("The amount changed.");
+    expect(client.errorText({ detail: [] }, 500)).toBe("Request failed (500)");
+    expect(client.errorText({ detail: { status: "x" } }, 409)).toBe("Request failed (409)");
+    expect(client.errorText(null, 502)).toBe("Request failed (502)");
   });
   it("throws ApiError with the status", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ detail: "Approval is expired or not pending." }), { status: 409 }));
