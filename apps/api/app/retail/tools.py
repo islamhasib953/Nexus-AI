@@ -552,4 +552,11 @@ def run_tool(db: Session, principal: Principal, name: str, args: dict) -> dict:
     return scrub_object(result)
 
 
-from app.retail import tools_customer, tools_logistics, tools_support  # noqa: E402,F401  (registers role tools)
+from app.retail import (  # noqa: E402,F401  (registers role tools)
+    tools_admin,
+    tools_customer,
+    tools_finance,
+    tools_logistics,
+    tools_sales,
+    tools_support,
+)

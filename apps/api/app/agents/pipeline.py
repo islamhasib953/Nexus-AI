@@ -255,8 +255,25 @@ class AnalyzerAgent:
         if not name_hint:
             m = re.search(r"(?:for|of|customer|about)\s+([A-Z][a-z]+(?:\s[A-Z][a-z]+)+)", p)
             name_hint = m.group(1) if m else None
+        inv = re.search(r"INV-\d+", p)
         if role == "finance":
-            if re.search(r"balance|owe|outstanding|invoice|overdue|رصيد|فاتورة", low):
+            if re.search(r"aging|ageing", low):
+                intent = "data_query"
+                calls.append({"name": "aging_report", "arguments": {}})
+            elif inv and re.search(r"credit note", low):
+                intent = "data_query"
+                calls.append(
+                    {
+                        "name": "issue_credit_note",
+                        "arguments": {"invoice": inv.group(0), "reason": p[:500]},
+                    }
+                )
+            elif re.search(r"revenue|collected", low) and re.search(
+                r"between|period|from \d{4}|last \d+ days", low
+            ):
+                intent = "data_query"
+                calls.append({"name": "revenue_by_period", "arguments": {}})
+            elif re.search(r"balance|owe|outstanding|invoice|overdue|رصيد|فاتورة", low):
                 intent = "data_query"
                 if name_hint:
                     calls.append({"name": "customer_balance", "arguments": {"customer": name_hint}})
@@ -267,9 +284,43 @@ class AnalyzerAgent:
                             "arguments": {"status": "overdue" if "overdue" in low else ""},
                         }
                     )
-            if re.search(r"revenue|total sales|collected|summary|ايراد|إيراد", low):
+            elif re.search(r"revenue|total sales|collected|summary|ايراد|إيراد", low):
                 intent = "data_query"
                 calls.append({"name": "revenue_summary", "arguments": {}})
+        if role == "sales" and not calls:
+            if re.search(r"pipeline|funnel", low):
+                intent = "data_query"
+                calls.append({"name": "sales_pipeline", "arguments": {}})
+            elif re.search(r"top customers?|best customers?", low):
+                intent = "data_query"
+                calls.append({"name": "top_customers", "arguments": {}})
+            elif re.search(r"quote|عرض سعر", low):
+                skus = re.findall(r"NX-[A-Za-z]{2}-\d{3}", p)
+                if skus and name_hint:
+                    arguments: dict = {"customer": name_hint, "items": skus}
+                    discount = re.search(r"(\d+(?:\.\d+)?)\s*(?:%|percent)", low)
+                    if discount:
+                        arguments["discount_pct"] = float(discount.group(1))
+                    intent = "data_query"
+                    calls.append({"name": "draft_quote", "arguments": arguments})
+        if role == "admin" and not calls:
+            if re.search(r"audit", low):
+                intent = "data_query"
+                calls.append({"name": "audit_log_view", "arguments": {}})
+            elif re.search(r"usage|tokens? used|consumption", low):
+                intent = "data_query"
+                calls.append({"name": "usage_and_cost", "arguments": {}})
+            elif re.search(r"deactivate|reactivate|disable|suspend", low) and email:
+                intent = "data_query"
+                calls.append(
+                    {
+                        "name": "admin_set_user_active",
+                        "arguments": {
+                            "email": email.group(0),
+                            "active": "reactivate" in low,
+                        },
+                    }
+                )
         if role in ("sales", "support", "finance", "admin") and name_hint and not calls:
             intent = "data_query"
             calls.append({"name": "customer_profile", "arguments": {"customer": name_hint}})
