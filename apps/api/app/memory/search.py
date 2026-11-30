@@ -159,9 +159,9 @@ def _check_rate(db: Session, p: Principal) -> None:
             WebSearchLog.created_at >= now - timedelta(days=1),
         )
     )
-    if per_user >= _limit("WEB_SEARCH_PER_USER_HOUR", 10):
+    if (per_user or 0) >= _limit("WEB_SEARCH_PER_USER_HOUR", 10):
         raise SearchRefused("Web search limit reached for this hour. Try again later.")
-    if per_org >= _limit("WEB_SEARCH_PER_ORG_DAY", 200):
+    if (per_org or 0) >= _limit("WEB_SEARCH_PER_ORG_DAY", 200):
         raise SearchRefused("The company's daily web search limit was reached.")
 
 

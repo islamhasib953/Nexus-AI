@@ -93,10 +93,23 @@ class Env:
                 raise
 
 
+def _empty_database(url: str) -> None:
+    from app.persistence.database import Base
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(url)
+    with engine.begin() as conn:
+        names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
+        conn.execute(text(f"TRUNCATE {names} RESTART IDENTITY CASCADE"))
+    engine.dispose()
+
+
 @pytest.fixture()
 def env(tmp_path: Path):
     url = os.environ.get("NEXUS_TEST_DATABASE_URL") or f"sqlite:///{tmp_path / 'x.db'}"
     settings = Settings(database_url=url, identity_provider="local", chat_engine="pipeline")
+    if os.environ.get("NEXUS_TEST_DATABASE_URL"):
+        _empty_database(url)  # a shared Postgres keeps rows between tests; SQLite is per-test
     with TestClient(create_app(settings)) as client:
         with client.app.state.database.session_factory() as db:
             seed_demo(db, client.app.state.documents)
