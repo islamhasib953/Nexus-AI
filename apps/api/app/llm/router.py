@@ -24,6 +24,16 @@ class ProviderHealth:
     def __init__(self) -> None:
         self.failures: dict[str, int] = {}
         self.unhealthy_until: dict[str, datetime] = {}
+        self.model_cooldown_until: dict[str, datetime] = {}
+
+    def model_available(self, model_id: str) -> bool:
+        until = self.model_cooldown_until.get(model_id)
+        return until is None or until <= datetime.now(UTC)
+
+    def rate_limited(self, model_id: str, retry_after: float | None) -> None:
+        """Cool down one model (a 429 is per-model) so siblings on the same provider stay usable."""
+        seconds = retry_after if retry_after else 30.0
+        self.model_cooldown_until[model_id] = datetime.now(UTC) + timedelta(seconds=seconds)
 
     def available(self, provider: str) -> bool:
         unavailable_since = self.unhealthy_until.get(provider, datetime.min.replace(tzinfo=UTC))
@@ -90,6 +100,9 @@ class ModelRouter:
             if not self.health.available(model.provider):
                 failures.append(f"{model_id}: provider circuit is open")
                 continue
+            if not self.health.model_available(model_id):
+                failures.append(f"{model_id}: rate-limit cooldown")
+                continue
             capability_error = self._validate_request(model_id, model, request)
             if capability_error:
                 failures.append(f"{model_id}: {capability_error}")
@@ -108,8 +121,12 @@ class ModelRouter:
                     self.health.failure(model.provider)
                     failures.append(str(error))
                     break
+                except ProviderRateLimitError as error:
+                    # 429 is per-model: cool this model down and fall through to the next free one.
+                    self.health.rate_limited(model_id, error.retry_after)
+                    failures.append(str(error))
+                    break
                 except (
-                    ProviderRateLimitError,
                     ProviderTimeoutError,
                     ProviderUnavailableError,
                 ) as error:

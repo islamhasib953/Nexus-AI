@@ -25,6 +25,16 @@ def _estimate_tokens(text: str) -> int:
     return max(1, (len(text) + 3) // 4)
 
 
+def _retry_after(headers: Mapping[str, str]) -> float | None:
+    raw = headers.get("retry-after")
+    if raw is None:
+        return None
+    try:
+        return max(0.0, min(float(raw), 300.0))
+    except ValueError:
+        return None
+
+
 class MockProvider:
     def complete(self, model_id: str, request: CompletionRequest) -> CompletionResult:
         started = perf_counter()
@@ -72,6 +82,9 @@ class OpenAICompatibleProvider:
             "max_tokens": request.max_output_tokens,
             "temperature": request.temperature,
         }
+        if model.provider_model.startswith("openai/gpt-oss"):
+            # Reasoning tokens count against max_tokens; keep them small for chat/agent calls.
+            body["reasoning_effort"] = "low"
         if request.stop:
             body["stop"] = list(request.stop)
         if request.structured_schema:
@@ -100,7 +113,8 @@ class OpenAICompatibleProvider:
                 ) from error
             if status == 429:
                 raise ProviderRateLimitError(
-                    f"{self.name} rate limit or quota exceeded (HTTP 429)."
+                    f"{self.name} rate limit or quota exceeded (HTTP 429).",
+                    retry_after=_retry_after(error.response.headers),
                 ) from error
             if status in {408, 504}:
                 raise ProviderTimeoutError(

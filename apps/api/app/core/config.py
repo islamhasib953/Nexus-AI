@@ -3,6 +3,10 @@ from functools import lru_cache
 from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PROVIDER_DEFAULTS: dict[str, tuple[str, str]] = {
+    "groq": ("groq-gpt-oss-120b", "groq-qwen3.8-27b,groq-gpt-oss-20b"),
+}
+
 
 class Settings(BaseSettings):
     app_env: str = "development"
@@ -71,6 +75,16 @@ class Settings(BaseSettings):
         extra="ignore",
         case_sensitive=False,
     )
+
+    @model_validator(mode="after")
+    def apply_provider_model_defaults(self) -> "Settings":
+        """MODEL_PROVIDER=groq works without also hand-setting model ids (free models only)."""
+        defaults = _PROVIDER_DEFAULTS.get(self.model_provider.lower())
+        if defaults and self.llm_primary_model_id == "mock-chat":
+            self.llm_primary_model_id = defaults[0]
+            if not self.llm_fallback_model_ids:
+                self.llm_fallback_model_ids = defaults[1]
+        return self
 
     @model_validator(mode="after")
     def validate_production_boundaries(self) -> "Settings":
