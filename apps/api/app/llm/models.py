@@ -17,6 +17,10 @@ class ProviderAuthenticationError(ModelGatewayError):
 class ProviderRateLimitError(ModelGatewayError):
     """The provider rate limit or quota has been reached (HTTP 429)."""
 
+    def __init__(self, message: str = "", retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 class ProviderTimeoutError(ModelGatewayError):
     """The provider request timed out."""

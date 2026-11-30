@@ -3,6 +3,10 @@ from functools import lru_cache
 from pydantic import AnyHttpUrl, Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+_PROVIDER_DEFAULTS: dict[str, tuple[str, str]] = {
+    "groq": ("groq-gpt-oss-120b", "groq-qwen3.8-27b,groq-gpt-oss-20b"),
+}
+
 
 class Settings(BaseSettings):
     app_env: str = "development"
@@ -29,6 +33,7 @@ class Settings(BaseSettings):
     router_cache_ttl_seconds: int = Field(default=900, ge=0, le=86400)
     router_context_max_chars: int = Field(default=12000, ge=1000, le=100000)
     router_cache_enabled: bool = True
+    chat_engine: str = "pipeline"  # "pipeline" (5-agent A2A) or "legacy" (single routed agent)
     agent_max_iterations: int = Field(default=3, ge=1, le=10)
     agent_max_tokens: int = Field(default=2048, ge=128, le=16000)
     agent_timeout_seconds: float = Field(default=30.0, gt=0, le=300)
@@ -44,8 +49,8 @@ class Settings(BaseSettings):
     rag_chunk_size: int = Field(default=900, ge=200, le=4000)
     rag_default_top_k: int = Field(default=5, ge=1, le=20)
     rag_min_score: float = Field(default=0.12, ge=-1, le=1)
-    embedding_provider: str = "hash"
-    embedding_model_id: str = "hash-embedding-v1"
+    embedding_provider: str = "fastembed"
+    embedding_model_id: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     embedding_base_url: str = ""
     embedding_api_key: str = ""
     embedding_dimensions: int = Field(default=128, ge=8, le=4096)
@@ -72,6 +77,16 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
+    def apply_provider_model_defaults(self) -> "Settings":
+        """MODEL_PROVIDER=groq works without also hand-setting model ids (free models only)."""
+        defaults = _PROVIDER_DEFAULTS.get(self.model_provider.lower())
+        if defaults and self.llm_primary_model_id == "mock-chat":
+            self.llm_primary_model_id = defaults[0]
+            if not self.llm_fallback_model_ids:
+                self.llm_fallback_model_ids = defaults[1]
+        return self
+
+    @model_validator(mode="after")
     def validate_production_boundaries(self) -> "Settings":
         supported_providers = {"mock", "groq", "huggingface", "ollama"}
         if self.model_provider.lower() not in supported_providers:
@@ -90,7 +105,10 @@ class Settings(BaseSettings):
                 raise ValueError("Development authentication must be disabled in production.")
             if self.identity_provider == "development":
                 raise ValueError("A production identity provider must be configured.")
-            if (
+            if self.identity_provider == "local":
+                if self.dev_auth_secret == "development-only-not-for-production":
+                    raise ValueError("Set a strong DEV_AUTH_SECRET (token signing key).")
+            elif (
                 not self.identity_issuer_url
                 or not self.identity_audience
                 or not self.identity_jwks_url
@@ -98,7 +116,7 @@ class Settings(BaseSettings):
                 raise ValueError("Production identity issuer, audience, and JWKS URL are required.")
             if self.embedding_provider == "hash":
                 raise ValueError("Hash embeddings are not allowed in production.")
-        if self.embedding_provider != "hash" and not self.embedding_base_url:
+        if self.embedding_provider not in {"hash", "fastembed"} and not self.embedding_base_url:
             raise ValueError("A base URL is required for the configured embedding provider.")
         return self
 

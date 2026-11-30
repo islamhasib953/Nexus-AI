@@ -6,6 +6,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 UV_COMPILE_BYTECODE=1 UV_LINK_M
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev
 COPY app ./app
+COPY seed_data ./seed_data
+COPY scripts ./scripts
 COPY migrations ./migrations
 COPY alembic.ini ./
 RUN useradd --create-home --uid 10001 nexus && chown -R nexus:nexus /app

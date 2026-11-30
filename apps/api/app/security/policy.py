@@ -2,6 +2,8 @@ from dataclasses import dataclass
 from datetime import UTC
 from enum import StrEnum
 
+from app.core.roles import STAFF_ROLES
+
 
 class RiskCategory(StrEnum):
     low = "low"
@@ -26,7 +28,7 @@ class PolicyEngine:
                     False, RiskCategory.high, True, "customer_actions_are_restricted"
                 )
             return PolicyDecision(False, RiskCategory.critical, False, "insufficient_role")
-        if role not in {"internal_member", "admin"}:
+        if role not in STAFF_ROLES:
             return PolicyDecision(False, RiskCategory.critical, False, "insufficient_role")
         if ".delete" in tool_id or tool_id.startswith("admin."):
             return PolicyDecision(True, RiskCategory.critical, True, "high_impact_action")

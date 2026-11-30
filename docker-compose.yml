@@ -8,11 +8,15 @@ services:
       API_HOST: 0.0.0.0
       API_PORT: 8000
       WEB_ORIGIN: http://localhost:5173
+      DATABASE_URL: postgresql+psycopg://nexus:nexus@postgres:5432/nexus
+      IDENTITY_PROVIDER: local
+      EMBEDDING_PROVIDER: fastembed
     ports:
       - "8000:8000"
     volumes:
       - ./apps/api:/app
-    command: uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+      - fastembed-cache:/tmp/fastembed_cache
+    command: sh -c "uv run alembic upgrade head && uv run python scripts/seed_demo.py && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     depends_on:
       postgres:
         condition: service_healthy
@@ -51,3 +55,4 @@ services:
 
 volumes:
   postgres-data:
+  fastembed-cache:

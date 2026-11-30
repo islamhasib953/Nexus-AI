@@ -93,3 +93,43 @@ class OpenAICompatibleEmbeddingModel:
     @staticmethod
     def similarity(left: list[float], right: list[float]) -> float:
         return sum(a * b for a, b in zip(left, right, strict=True))
+
+
+class FastEmbedModel:
+    """Free, local, multilingual (Arabic + English) embeddings. No API key, no cost."""
+
+    model_id = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
+    dimensions = 384
+    min_score = 0.3
+    _shared: dict[str, Any] = {}
+
+    def __init__(self, model_id: str | None = None) -> None:
+        if model_id:
+            self.model_id = model_id
+
+    def _model(self):
+        model = self._shared.get(self.model_id)
+        if model is None:
+            from fastembed import TextEmbedding
+
+            model = TextEmbedding(self.model_id)
+            self._shared[self.model_id] = model
+        return model
+
+    def embed(self, text: str) -> list[float]:
+        vector = next(iter(self._model().embed([text[:4000]])))
+        values = [float(v) for v in vector]
+        norm = math.sqrt(sum(v * v for v in values)) or 1.0
+        return [v / norm for v in values]
+
+    def embed_many(self, texts: list[str]) -> list[list[float]]:
+        out = []
+        for vector in self._model().embed([t[:4000] for t in texts]):
+            values = [float(v) for v in vector]
+            norm = math.sqrt(sum(v * v for v in values)) or 1.0
+            out.append([v / norm for v in values])
+        return out
+
+    @staticmethod
+    def similarity(left: list[float], right: list[float]) -> float:
+        return sum(a * b for a, b in zip(left, right, strict=True))

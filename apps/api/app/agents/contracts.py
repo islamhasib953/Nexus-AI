@@ -17,6 +17,7 @@ class AgentRequest(BaseModel):
     workspace: str
     conversation_id: str
     run_id: str
+    role: str = ""
 
 
 class AgentProgress(BaseModel):

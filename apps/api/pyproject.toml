@@ -8,6 +8,10 @@ dependencies = [
   "alembic>=1.20.0",
   "cryptography>=43,<46",
   "fastapi>=0.115,<1",
+  "fastembed>=0.5,<1",
+  "python-multipart>=0.0.9",
+  "pypdf>=5",
+  "python-docx>=1.1",
   "httpx>=0.28,<1",
   "langgraph>=0.2,<2",
   "langgraph-checkpoint-postgres>=2,<4",
@@ -41,6 +45,12 @@ src = ["app", "tests"]
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 ignore = ["B008"]
+
+[tool.ruff.lint.per-file-ignores]
+# prompt and user-facing message text (incl. Arabic) is kept on single lines
+"app/agents/pipeline.py" = ["E501"]
+"app/retail/*.py" = ["E501"]
+"tests/**" = ["E501"]
 
 [tool.ruff.format]
 quote-style = "double"

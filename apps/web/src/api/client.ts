@@ -1,9 +1,19 @@
 const base = (import.meta.env.VITE_API_BASE_URL ?? "http://localhost:8000").replace(/\/$/, "");
-export type Principal = { user_id: string; organization_id: string; role: string; workspace: string };
+
+export type Account = {
+  user_id: string;
+  email: string;
+  full_name: string;
+  role: string;
+  workspace: string;
+  organization_id: string;
+};
 export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string };
 export type Message = { id: string; role: "user" | "assistant"; content: string; created_at: string };
 export type ConversationDetail = Conversation & { messages: Message[] };
 export type Run = { id: string; conversation_id: string; status: string; events_url: string };
+export type KnowledgeDoc = { id: string; title: string; version: number; status: string; source_type: string; scope: string; updated_at: string | null; secrets_redacted?: number };
+export type AdminUser = Account & { is_active: boolean };
 export type Approval = { id: string; action_type: string; status: string; expires_at: string };
 export type OperationsOverview = {
   generated_at: string;
@@ -13,20 +23,88 @@ export type OperationsOverview = {
   cost: { estimated_usd: string; by_provider: Record<string, string>; by_model: Record<string, string>; by_agent: Record<string, string>; by_task: Record<string, string> };
   providers: { provider: string; available: boolean; consecutive_failures: number; unhealthy_until: string | null }[];
 };
-const storage = typeof sessionStorage === "undefined" ? null : sessionStorage;
+
+export const ROLES = ["customer", "sales", "finance", "support", "logistics", "admin"] as const;
+export const AUDIENCES: { value: string; label: string }[] = [
+  { value: "customer_kb", label: "Customers" },
+  { value: "company_kb", label: "All employees" },
+  { value: "dept:sales", label: "Sales department" },
+  { value: "dept:finance", label: "Finance department" },
+  { value: "dept:support", label: "Support department" },
+  { value: "dept:logistics", label: "Logistics department" },
+];
+
+const storage = typeof localStorage === "undefined" ? null : localStorage;
 let token = storage?.getItem("nexus_access_token") ?? "";
+export const hasToken = () => Boolean(token);
 export function setAccessToken(value: string) { token = value; storage?.setItem("nexus_access_token", value); }
 export function clearAccessToken() { token = ""; storage?.removeItem("nexus_access_token"); }
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> { const response = await fetch(`${base}${path}`, { ...init, headers: { Accept: "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...init.headers } }); if (!response.ok) throw new Error((await response.json().catch(() => null))?.error?.message ?? `Request failed (${response.status})`); return response.json() as Promise<T>; }
-export function login(profile: "internal" | "customer" | "other") { return request<{ access_token: string }>("/api/v1/auth/dev/session", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ profile }) }); }
-export function getMe() { return request<Principal>("/api/v1/me"); }
-export function listConversations() { return request<{ items: Conversation[] }>("/api/v1/conversations"); }
-export function createConversation(title: string) { return request<Conversation>("/api/v1/conversations", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title }) }); }
-export function getConversation(id: string) { return request<ConversationDetail>(`/api/v1/conversations/${id}`); }
-export function createRun(id: string, content: string) { return request<Run>(`/api/v1/conversations/${id}/runs`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content }) }); }
-export function cancelRun(id: string) { return request<Run>(`/api/v1/runs/${id}/cancel`, { method: "POST" }); }
-export function listApprovals() { return request<{ items: Approval[] }>("/api/v1/approvals"); }
-export function approveApproval(id: string) { return request<{ id: string; status: string }>(`/api/v1/approvals/${id}/approve`, { method: "POST" }); }
-export function cancelApproval(id: string) { return request<{ id: string; status: string }>(`/api/v1/approvals/${id}/cancel`, { method: "POST" }); }
-export function getOperationsOverview() { return request<OperationsOverview>("/api/v1/operations/overview"); }
-export async function streamRun(run: Run, onEvent: (type: string, data: Record<string, unknown>) => void) { const response = await fetch(`${base}${run.events_url}`, { headers: { Accept: "text/event-stream", Authorization: `Bearer ${token}` } }); if (!response.ok || !response.body) throw new Error("Unable to open response stream."); const reader = response.body.getReader(); const decoder = new TextDecoder(); let buffer = ""; while (true) { const { value, done } = await reader.read(); if (done) break; buffer += decoder.decode(value, { stream: true }); const records = buffer.split("\n\n"); buffer = records.pop() ?? ""; for (const record of records) { const type = record.match(/^event: (.+)$/m)?.[1] ?? "message"; const raw = record.match(/^data: (.+)$/m)?.[1]; if (raw) onEvent(type, JSON.parse(raw) as Record<string, unknown>); } } }
+
+async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const headers: Record<string, string> = { Accept: "application/json", ...(init.headers as Record<string, string>) };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${base}${path}`, { ...init, headers });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    const detail = body?.error?.message ?? body?.detail;
+    throw new Error(typeof detail === "string" ? detail : `Request failed (${response.status})`);
+  }
+  if (response.status === 204) return undefined as T;
+  return response.json() as Promise<T>;
+}
+const json = (method: string, body?: unknown): RequestInit => ({ method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
+export type Session = { access_token: string; user: Account };
+export const register = (email: string, password: string, full_name: string) => request<Session>("/api/v1/auth/register", json("POST", { email, password, full_name }));
+export const login = (email: string, password: string) => request<Session>("/api/v1/auth/login", json("POST", { email, password }));
+export const getAccount = () => request<Account>("/api/v1/account");
+
+export const listConversations = () => request<{ items: Conversation[] }>("/api/v1/conversations");
+export const createConversation = (title = "New conversation") => request<Conversation>("/api/v1/conversations", json("POST", { title }));
+export const getConversation = (id: string) => request<ConversationDetail>(`/api/v1/conversations/${id}`);
+export const renameConversation = (id: string, title: string) => request<Conversation>(`/api/v1/conversations/${id}`, json("PATCH", { title }));
+export const deleteConversation = (id: string) => request<void>(`/api/v1/conversations/${id}`, { method: "DELETE" });
+export const createRun = (id: string, content: string) => request<Run>(`/api/v1/conversations/${id}/runs`, json("POST", { content }));
+export const cancelRun = (id: string) => request<Run>(`/api/v1/runs/${id}/cancel`, { method: "POST" });
+
+export const listMyFiles = () => request<{ items: KnowledgeDoc[] }>("/api/v1/knowledge/documents");
+export function uploadMyFile(file: File, conversationId?: string) {
+  const form = new FormData();
+  form.append("file", file);
+  if (conversationId) form.append("conversation_id", conversationId);
+  return request<KnowledgeDoc>("/api/v1/knowledge/upload", { method: "POST", body: form });
+}
+export const deleteMyFile = (id: string) => request<void>(`/api/v1/knowledge/documents/${id}`, { method: "DELETE" });
+
+export const adminListUsers = () => request<{ items: AdminUser[] }>("/api/v1/admin/users");
+export const adminSetRole = (userId: string, role: string) => request<Account>(`/api/v1/admin/users/${userId}/role`, json("POST", { role }));
+export const adminListKnowledge = () => request<{ items: KnowledgeDoc[] }>("/api/v1/admin/knowledge");
+export const adminAddKnowledge = (scope: string, title: string, content: string) => request<KnowledgeDoc>("/api/v1/admin/knowledge", json("POST", { scope, title, content }));
+export function adminUploadKnowledge(scope: string, file: File) {
+  const form = new FormData();
+  form.append("scope", scope);
+  form.append("file", file);
+  return request<KnowledgeDoc>("/api/v1/admin/knowledge/upload", { method: "POST", body: form });
+}
+export const adminDeleteKnowledge = (id: string) => request<void>(`/api/v1/admin/knowledge/${id}`, { method: "DELETE" });
+export const getOperationsOverview = () => request<OperationsOverview>("/api/v1/operations/overview");
+
+export async function streamRun(run: Run, onEvent: (type: string, data: Record<string, unknown>) => void) {
+  const response = await fetch(`${base}${run.events_url}`, { headers: { Accept: "text/event-stream", Authorization: `Bearer ${token}` } });
+  if (!response.ok || !response.body) throw new Error("Unable to open the response stream.");
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const records = buffer.split("\n\n");
+    buffer = records.pop() ?? "";
+    for (const record of records) {
+      const type = record.match(/^event: (.+)$/m)?.[1] ?? "message";
+      const raw = record.match(/^data: (.+)$/m)?.[1];
+      if (raw) onEvent(type, JSON.parse(raw) as Record<string, unknown>);
+    }
+  }
+}

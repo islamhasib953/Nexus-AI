@@ -6,7 +6,7 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.agents.contracts import AgentExecutionError, AgentRequest
@@ -17,9 +17,17 @@ from app.llm.models import BudgetExceededError, ProviderUnavailableError
 from app.llm.router import ModelRouter
 from app.persistence.checkpoints import PostgresCheckpointStore
 from app.persistence.database import Database
-from app.persistence.models import AgentExecutionMetric, Conversation, Message, Run, RunEvent
+from app.persistence.models import (
+    AgentCheckpoint,
+    AgentExecutionMetric,
+    Conversation,
+    Message,
+    Run,
+    RunEvent,
+)
 from app.persistence.runs import transition_run
 from app.security.audit import record_audit
+from app.security.guard import scan
 
 router = APIRouter(prefix="/api/v1", tags=["workspace"])
 checkpoint_store = PostgresCheckpointStore()
@@ -32,6 +40,10 @@ class DevSessionRequest(BaseModel):
 class CreateConversationRequest(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=200)
     workspace: Literal["internal", "customer"] | None = None
+
+
+class RenameConversationRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
 
 
 class CreateRunRequest(BaseModel):
@@ -249,6 +261,55 @@ def get_conversation(
     }
 
 
+@router.patch("/conversations/{conversation_id}")
+def rename_conversation(
+    conversation_id: str,
+    body: RenameConversationRequest,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    conversation = require_owned_conversation(conversation_id, principal, db)
+    conversation.title = scan(body.title.strip()).text or conversation.title
+    record_audit(
+        db,
+        principal,
+        action="conversation.renamed",
+        resource_type="conversation",
+        resource_id=conversation.id,
+        outcome="success",
+        details={},
+    )
+    db.commit()
+    db.refresh(conversation)
+    return conversation_payload(conversation)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: str,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+) -> None:
+    conversation = require_owned_conversation(conversation_id, principal, db)
+    run_ids = db.scalars(select(Run.id).where(Run.conversation_id == conversation.id)).all()
+    if run_ids:
+        db.execute(delete(RunEvent).where(RunEvent.run_id.in_(run_ids)))
+        db.execute(delete(AgentCheckpoint).where(AgentCheckpoint.run_id.in_(run_ids)))
+    db.execute(delete(Message).where(Message.conversation_id == conversation.id))
+    db.execute(delete(Run).where(Run.conversation_id == conversation.id))
+    db.delete(conversation)
+    record_audit(
+        db,
+        principal,
+        action="conversation.deleted",
+        resource_type="conversation",
+        resource_id=conversation_id,
+        outcome="success",
+        details={},
+    )
+    db.commit()
+
+
 @router.post("/conversations/{conversation_id}/runs", status_code=202)
 def create_run(
     conversation_id: str,
@@ -264,9 +325,12 @@ def create_run(
     )
     db.add(run)
     db.flush()
+    guarded = scan(body.content)
     db.add(
-        Message(conversation_id=conversation.id, run_id=run.id, role="user", content=body.content)
+        Message(conversation_id=conversation.id, run_id=run.id, role="user", content=guarded.text)
     )
+    if conversation.title == "New conversation":
+        conversation.title = guarded.text.strip().splitlines()[0][:60] or conversation.title
     add_event(db, run, "run_started", {"status": "queued"})
     record_audit(
         db,
@@ -351,7 +415,11 @@ async def stream_run(
             .where(Message.run_id == run.id, Message.role == "user")
             .order_by(Message.created_at.desc())
         )
-        orchestrator: Orchestrator = request.app.state.orchestrator
+        orchestrator = (
+            request.app.state.orchestrator
+            if request.app.state.settings.chat_engine == "legacy"
+            else request.app.state.pipeline
+        )
         agent_started = perf_counter()
         try:
             agent_response = orchestrator.execute(
@@ -361,6 +429,7 @@ async def stream_run(
                     organization_id=principal.organization_id,
                     user_id=principal.user_id,
                     workspace=principal.workspace,
+                    role=principal.role,
                     conversation_id=run.conversation_id,
                     run_id=run.id,
                 ),

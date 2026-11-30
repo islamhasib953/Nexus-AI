@@ -12,6 +12,10 @@ COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen
 
 COPY app ./app
+COPY seed_data ./seed_data
+COPY scripts ./scripts
+COPY alembic.ini ./alembic.ini
+COPY migrations ./migrations
 COPY tests ./tests
 
 RUN useradd --create-home --uid 10001 appuser \
