@@ -12,9 +12,9 @@ from app.core.passwords import hash_password, password_problems, verify_password
 from app.core.roles import ASSIGNABLE_ROLES, CUSTOMER, workspace_for_role
 from app.persistence.models import Customer, User
 from app.security.audit import record_audit
+from app.security.validation import is_valid_email
 
 router = APIRouter(prefix="/api/v1", tags=["accounts"])
-EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 MAX_FAILED = 5
 LOCK_MINUTES = 10
 
@@ -50,7 +50,7 @@ def _session(user: User, request: Request) -> dict[str, object]:
 @router.post("/auth/register", status_code=201)
 def register(body: RegisterRequest, request: Request, db: Session = Depends(get_db)):
     email = body.email.strip().lower()
-    if not EMAIL.match(email):
+    if not is_valid_email(email):
         raise HTTPException(status_code=422, detail="Enter a valid email address.")
     problems = password_problems(body.password)
     if problems:
