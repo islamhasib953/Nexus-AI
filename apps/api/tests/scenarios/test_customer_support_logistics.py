@@ -610,7 +610,9 @@ def test_finance_must_give_reason_to_reject_and_support_refund_by_order(w):
     )
     with pytest.raises(ToolError, match="reason when rejecting"):
         w.run("finance", "decide_refund", issue_id=req["issue_id"], decision="reject")
-    assert w.run("admin", "decide_refund", issue_id=req["issue_id"], decision="approve")["invoice"]
+    out = w.run("admin", "decide_refund", issue_id=req["issue_id"], decision="approve")
+    assert out["invoice"]
+    assert out["invoice_status"] in {"partially_refunded", "refunded"}
 
 
 def test_support_cancels_on_behalf_and_staff_role_limits(w):

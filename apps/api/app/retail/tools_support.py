@@ -395,11 +395,14 @@ def decide_refund(db, principal, args):
         {"amount": amount, "note": note},
     )
     invoice = db.scalar(select(Invoice).where(Invoice.order_id == issue.order_id))
+    if invoice is not None and decision == "approve":
+        invoice.status = "refunded" if amount >= invoice.amount else "partially_refunded"
     return {
         "issue_id": issue.id,
         "status": issue.status,
         "amount": amount,
         "invoice": invoice.invoice_number if invoice else None,
+        "invoice_status": invoice.status if invoice else None,
         "decided_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
 
