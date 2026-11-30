@@ -125,7 +125,7 @@ const INVOICE_COLS: Col[] = [
 ];
 
 export function ToolCard({ result }: { result: ToolResult }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   if (!result.ok) return <aside className="card card--denied" role="note"><b>{t("card.denied")}</b> <span dir="auto">{text(result.error)}</span></aside>;
   const d = result.data ?? {};
   switch (result.tool) {
@@ -169,9 +169,58 @@ export function ToolCard({ result }: { result: ToolResult }) {
         </Card>
       );
     case "list_open_issues":
-      return rows(d.issues).length ? <Card kind="table" title={`${t("card.issues")} (${rows(d.issues).length})`}><DataTable cols={[{ key: "order_number", label: "card.order" }, { key: "category", label: "card.category", render: (r) => <Stamp status={r.category} /> }, { key: "description", label: "card.description" }]} data={rows(d.issues)} t={t} /></Card> : null;
+    case "list_issues":
+    case "my_issues": {
+      const issues = rows(d.issues);
+      if (!issues.length) return typeof d.note === "string" ? <aside className="card card--denied" role="note" dir="auto">{d.note}</aside> : null;
+      const cols: Col[] = [{ key: "order_number", label: "card.order" }, { key: "category", label: "card.category", render: (r) => <Stamp status={r.category} /> }];
+      if (issues.some((r) => r.status !== undefined)) cols.push({ key: "status", label: "card.status", render: (r) => <Stamp status={r.status} /> });
+      if (issues.some((r) => isRow(r.customer))) cols.push({ key: "customer", label: "card.customer", render: (r) => text(isRow(r.customer) ? r.customer.name : "") });
+      cols.push({ key: "description", label: "card.description" });
+      return <Card kind="table" title={`${t("card.issues")} (${issues.length})`}><DataTable cols={cols} data={issues} t={t} /></Card>;
+    }
     case "shipments_overview":
-      return rows(d.shipments).length ? <Card kind="table" title={`${t("card.shipments")} (${rows(d.shipments).length})`}><DataTable cols={[{ key: "order_number", label: "card.order" }, { key: "carrier", label: "card.carrier" }, { key: "status", label: "card.status", render: (r) => <Stamp status={r.status} /> }, { key: "eta", label: "card.etaCol", render: (r) => text(r.eta) }, { key: "last_event", label: "card.lastEvent" }]} data={rows(d.shipments)} t={t} /></Card> : null;
+    case "delayed_shipments": {
+      const ships = rows(d.shipments);
+      if (!ships.length) return null;
+      const cols: Col[] = [{ key: "order_number", label: "card.order" }, { key: "carrier", label: "card.carrier" }, { key: "status", label: "card.status", render: (r) => <Stamp status={r.status} /> }, { key: "eta", label: "card.etaCol", render: (r) => text(r.eta) }];
+      if (ships.some((r) => r.days_late !== undefined)) cols.push({ key: "days_late", label: "card.daysLate", numeric: true });
+      cols.push({ key: "last_event", label: "card.lastEvent" });
+      return <Card kind="table" title={`${t("card.shipments")} (${ships.length})`}><DataTable cols={cols} data={ships} t={t} /></Card>;
+    }
+    case "track_shipment": {
+      const ship = isRow(d.shipment) ? d.shipment : undefined;
+      const history = rows(d.history);
+      return (
+        <Card kind="order" title={`${t("card.order")} ${text(d.order_number)}`} aside={<Stamp status={ship?.status ?? d.order_status} />}>
+          {ship ? (
+            <dl className="kv">
+              <div><dt>{t("card.carrier")}</dt><dd>{text(ship.carrier)}</dd></div>
+              <div><dt>{t("card.tracking")}</dt><dd dir="ltr">{text(ship.tracking_number)}</dd></div>
+              <div><dt>{t("card.etaCol")}</dt><dd dir="ltr">{text(ship.eta)}{ship.overdue ? <> <Stamp status="overdue" /></> : null}</dd></div>
+              <div className="kv__wide"><dt>{t("card.lastEvent")}</dt><dd dir="auto">{text(ship.last_event)}</dd></div>
+            </dl>
+          ) : <p dir="auto">{text(lang === "ar" ? d.message_ar ?? d.message : d.message)}</p>}
+          {history.length > 0 && (
+            <ol className="timeline" aria-label={t("card.history")}>
+              {history.map((h, i) => <li key={i}><time dir="ltr">{text(h.at).replace("T", " ").slice(0, 16)}</time> <Stamp status={h.status} /> <span dir="auto">{text(h.event)}</span></li>)}
+            </ol>
+          )}
+        </Card>
+      );
+    }
+    case "stock_check":
+      return (
+        <Card kind="metrics" title={text(d.name)} aside={d.below_reorder_point ? <Stamp status="delayed" /> : <Stamp status="in_stock" />}>
+          <p className="card__sub" dir="ltr">{text(d.sku)}</p>
+          <Metrics items={[{ label: t("card.stock"), value: text(d.stock) }, { label: "Reorder", value: text(d.reorder_point) }]} />
+        </Card>
+      );
+    case "browse_products": {
+      const cats = rows(d.categories);
+      if (cats.length) return <Card kind="table" title={t("card.categories")}><DataTable cols={[{ key: "category", label: "card.category" }, { key: "products", label: "card.count", numeric: true }, { key: "from_price", label: "card.from", numeric: true, render: (r) => money(r.from_price) }, { key: "to_price", label: "card.to", numeric: true, render: (r) => money(r.to_price) }]} data={cats} t={t} /></Card>;
+      return rows(d.products).length ? <ToolCard result={{ tool: "product_lookup", ok: true, data: d }} /> : (typeof d.note === "string" ? <aside className="card card--denied" role="note" dir="auto">{d.note}</aside> : null);
+    }
     case "low_stock":
       return rows(d.low_stock).length ? <Card kind="table" title={t("card.lowStock")}><DataTable cols={[{ key: "sku", label: "card.sku" }, { key: "name", label: "card.product" }, { key: "stock", label: "card.stock", numeric: true }]} data={rows(d.low_stock)} t={t} /></Card> : null;
     case "product_lookup": {
@@ -194,8 +243,38 @@ export function ToolCard({ result }: { result: ToolResult }) {
     case "calculate":
       return <Card kind="calc" title={t("card.calc")}><p className="card__calc" dir="ltr">{text(d.expression)} = <b>{text(d.result)}</b></p></Card>;
     default:
-      return null;
+      return <GenericCard tool={result.tool} data={d} lang={lang} t={t} />;
   }
+}
+
+const humanize = (name: string) => name.replace(/_/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+const scalar = (v: unknown): v is string | number | boolean => ["string", "number", "boolean"].includes(typeof v);
+
+// Fallback for tools without a dedicated card: a table for row lists, key/value pairs for everything else. Never raw JSON.
+function GenericCard({ tool, data, lang, t }: { tool: string; data: Row; lang: string; t: T }) {
+  const lists = Object.entries(data).filter(([, v]) => rows(v).length > 0);
+  const facts = Object.entries(data).filter(([k, v]) => scalar(v) && !k.endsWith("_ar") && k !== "message" && k !== "note");
+  const message = lang === "ar" ? (data.message_ar ?? data.message) : data.message;
+  const status = data.status;
+  return (
+    <Card kind="generic" title={humanize(tool)} aside={status !== undefined ? <Stamp status={status} /> : undefined}>
+      {scalar(message) && <p dir="auto">{String(message)}</p>}
+      {facts.length > 0 && (
+        <dl className="kv">{facts.filter(([k]) => k !== "status").slice(0, 10).map(([k, v]) => <div key={k}><dt>{humanize(k)}</dt><dd dir="auto">{typeof v === "boolean" ? (v ? "yes" : "no") : String(v)}</dd></div>)}</dl>
+      )}
+      {lists.map(([k, list]) => {
+        const items = rows(list);
+        const keys = Object.keys(items[0]).filter((c) => items.some((r) => scalar(r[c]) || r[c] === null)).slice(0, 6);
+        return (
+          <div key={k} className="card__scroll">
+            <table className="grid"><caption>{humanize(k)}</caption><thead><tr>{keys.map((c) => <th key={c}>{humanize(c)}</th>)}</tr></thead>
+              <tbody>{items.slice(0, 12).map((r, i) => <tr key={i}>{keys.map((c) => <td key={c} dir="auto">{c === "status" ? <Stamp status={r[c]} /> : text(r[c])}</td>)}</tr>)}</tbody></table>
+            {items.length > 12 && <p className="card__more">{t("card.more", { n: items.length - 12 })}</p>}
+          </div>
+        );
+      })}
+    </Card>
+  );
 }
 
 export default function ToolCards({ results }: { results: ToolResult[] }) {

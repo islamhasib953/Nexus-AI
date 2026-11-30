@@ -115,9 +115,10 @@ for (const [role, email, prompt, cardSel, label] of ROLES) {
 }
 {
   const { ctx, page } = await session("finance@nexusretail.test", { width: 390, height: 780 });
-  await page.getByRole("button", { name: /Start a chat|New chat/ }).first().click().catch(() => undefined);
-  if (!(await page.getByLabel("Message").count())) { await page.getByLabel("Open menu").click(); await page.locator(".side").getByRole("button", { name: "+ New chat" }).click(); }
-  await page.getByLabel("Message").waitFor();
+  await page.getByLabel("Open menu").click();
+  await page.waitForTimeout(300);
+  await page.locator(".side").getByRole("button", { name: "+ New chat" }).click();
+  await page.locator(".welcome").waitFor();
   await page.screenshot({ path: `${out}/r-mobile-1-welcome.png` });
   await pickPrompt(page, "Revenue summary");
   await shot(page, "r-mobile-2-answer");
