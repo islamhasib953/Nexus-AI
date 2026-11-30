@@ -288,6 +288,23 @@ class AnalyzerAgent:
         if role in ("support", "logistics") and re.search(r"open issues|complaints|tickets", low):
             intent = "data_query"
             calls.append({"name": "list_open_issues", "arguments": {}})
+        if re.search(r"delayed|late shipment|overdue shipment|متأخر", low) and role in (
+            "logistics",
+            "support",
+            "admin",
+        ):
+            calls = [c for c in calls if c["name"] != "shipments_overview"]
+            calls.append({"name": "delayed_shipments", "arguments": {}})
+            intent = "data_query"
+        if role in ("sales", "admin") and re.search(
+            r"top.?sell|best.?sell|orders by status|sales summary|pipeline|الأكثر مبيع|الاكثر مبيع",
+            low,
+        ):
+            intent = "data_query"
+            calls.append({"name": "sales_summary", "arguments": {}})
+        if role == "admin" and re.search(r"revenue|ايراد|إيراد", low):
+            intent = "data_query"
+            calls.append({"name": "revenue_summary", "arguments": {}})
         extra = plan_extra_calls(role, p, number)
         if extra:
             intent = "data_query"

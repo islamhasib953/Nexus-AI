@@ -52,9 +52,7 @@ def upgrade() -> None:
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("id"),
     )
-    op.create_index(
-        "ix_web_search_log_user_created", "web_search_log", ["user_id", "created_at"]
-    )
+    op.create_index("ix_web_search_log_user_created", "web_search_log", ["user_id", "created_at"])
 
 
 def downgrade() -> None:

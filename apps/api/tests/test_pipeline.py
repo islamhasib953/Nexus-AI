@@ -181,3 +181,16 @@ def test_stream_has_tool_result_and_citations_and_meta_persists(tmp_path):
     ]
     assert meta["tool_results"][0]["tool"] == "my_orders"
     assert meta["citations"][0]["title"]
+
+
+def test_offline_planner_routes_delayed_and_top_selling(tmp_path):
+    client = make_client(tmp_path)
+    tool = lambda stream: "tool_result" in stream  # noqa: E731
+    _, stream, _ = ask(
+        client, login(client, "logistics@nexusretail.test"), "Which shipments are delayed?"
+    )
+    assert "delayed_shipments" in stream and tool(stream)
+    _, stream, _ = ask(
+        client, login(client, "sales@nexusretail.test"), "What are the top selling products?"
+    )
+    assert "sales_summary" in stream
