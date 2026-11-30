@@ -13,7 +13,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.a2a import A2ABus, A2AMessage, AgentCard
-from app.agents.collab import MAX_ROUNDS, Trace, review_draft, role_model, tool_policy
+from app.agents.collab import (
+    MAX_ROUNDS,
+    Trace,
+    review_draft,
+    review_with_llm,
+    role_model,
+    tool_policy,
+)
 from app.agents.contracts import AgentProgress, AgentRequest, AgentResponse
 from app.core.auth import Principal
 from app.core.roles import knowledge_scopes_for, workspace_for_role
@@ -669,6 +676,7 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
 
 class ChatPipeline:
     def __init__(self, model_router: ModelRouter, documents: DocumentService) -> None:
+        self.model_router = model_router
         self.bus = A2ABus()
         for agent in (
             GuardAgent(),
@@ -873,6 +881,18 @@ class ChatPipeline:
                 evidence_text=evidence_text,
                 from_model=ctx.draft_from_model,
             )
+            # Model reviewer: only when a real model answers, and only able to add a send-back.
+            verdict = review_with_llm(
+                verdict,
+                lambda p: _llm(
+                    self.model_router, ctx, p, json_mode=True, tokens=300, role="reviewer"
+                ),
+                draft=draft,
+                prompt=ctx.prompt,
+                tool_results=ctx.tool_results,
+                evidence_text=evidence_text,
+                from_model=ctx.draft_from_model,
+            )
             if verdict["verdict"] == "approve" or last:
                 approved = verdict["verdict"] == "approve"
                 collab.add(
@@ -885,13 +905,13 @@ class ChatPipeline:
                     ctx.models.get("reviewer"),
                 )
                 break
-            ctx.review_feedback = verdict["issues"]
+            ctx.review_feedback = [f"{b['reason']} Fix: {b['fix']}" for b in verdict["send_backs"]]
             collab.add(
                 round_no,
                 "reviewer",
                 "responder",
                 "revision_request",
-                "Sent back: " + verdict["issues"][0],
+                f"Sent back ({verdict['reason_code']}): {verdict['reason']}",
                 verdict,
                 ctx.models.get("reviewer"),
             )
