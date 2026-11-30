@@ -665,6 +665,16 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
         if "lifetime_spend" in c:
             s += f" Lifetime spend {c['lifetime_spend']} EGP."
         return s
+    if name == "revenue_by_period":
+        lines = [
+            f"Revenue {data['start']} to {data['end']}: {data['orders']} orders worth "
+            f"{data['orders_value']} EGP, invoiced {data['invoiced']} EGP, collected {data['collected']} EGP."
+        ]
+        lines += [
+            f"- {d['date']}: {d['orders']} orders, {d['value']} EGP"
+            for d in data.get("by_day", [])[:31]
+        ]
+        return "\n".join(lines)
     if name == "revenue_summary":
         return (
             "Revenue summary: orders "

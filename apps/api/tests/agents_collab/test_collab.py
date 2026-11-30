@@ -229,3 +229,12 @@ def test_rules_send_back_a_raw_json_draft():
                       tool_results=[{"ok": True, "data": {"orders": 13, "orders_value": 610267.0}}],
                       evidence_text="", from_model=True)  # fmt: skip
     assert ok["verdict"] == "approve"
+
+
+def test_template_renders_revenue_by_period_as_text():
+    from app.agents.pipeline import _render_tool
+
+    data = {"start": "2026-11-01", "end": "2026-11-30", "orders": 2, "orders_value": 100.0,
+            "invoiced": 100.0, "collected": 40.0, "by_day": [{"date": "2026-11-05", "orders": 2, "value": 100.0}]}  # fmt: skip
+    out = _render_tool("revenue_by_period", data, False)
+    assert out.startswith("Revenue 2026-11-01 to 2026-11-30") and not out.lstrip().startswith("{")
