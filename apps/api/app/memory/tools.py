@@ -160,6 +160,47 @@ def web_search_tool(db, principal, args):
         raise ToolError(str(error)) from None
 
 
+def _mcp_or_local(tool: str, args: dict, local):
+    """Run a utility tool on the MCP server when configured, else with the same local code."""
+    from app.tools.mcp_client import MCPUnavailable, get_mcp_client
+
+    client = get_mcp_client()
+    if client.enabled:
+        try:
+            return client.call_tool(tool, args)
+        except MCPUnavailable:
+            pass
+    return local()
+
+
+def convert_units_tool(db, principal, args):
+    from app.mcp_server import impl
+
+    try:
+        value = float(args.get("value"))
+    except (TypeError, ValueError):
+        raise ToolError("Give the number to convert.") from None
+    frm, to = str(args.get("from_unit", "")), str(args.get("to_unit", ""))
+    try:
+        return _mcp_or_local(
+            "convert_units",
+            {"value": value, "from_unit": frm, "to_unit": to},
+            lambda: impl.convert_units(value, frm, to),
+        )
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+
+
+def current_time_tool(db, principal, args):
+    from app.mcp_server import impl
+
+    zone = str(args.get("timezone") or "UTC")
+    try:
+        return _mcp_or_local("current_time", {"timezone": zone}, lambda: impl.current_time(zone))
+    except ValueError as error:
+        raise ToolError(str(error)) from None
+
+
 EXTRA: dict[str, RetailTool] = {
     t.name: t
     for t in [
@@ -214,6 +255,20 @@ EXTRA: dict[str, RetailTool] = {
             writes=True,
         ),
         RetailTool(
+            "convert_units",
+            "Convert length, mass, volume or temperature (MCP tool).",
+            ALL,
+            {"value": "number", "from_unit": "e.g. km", "to_unit": "e.g. mi"},
+            convert_units_tool,
+        ),
+        RetailTool(
+            "current_time",
+            "Current date and time in a timezone (MCP tool).",
+            ALL,
+            {"timezone": "IANA name, e.g. Africa/Cairo (default UTC)"},
+            current_time_tool,
+        ),
+        RetailTool(
             "web_search",
             "Search public web info (not company data). Staff only.",
             SEARCH_ROLES,
@@ -232,6 +287,9 @@ def all_tools() -> dict[str, RetailTool]:
     return retail.TOOLS | EXTRA
 
 
+_CONVERT = re.compile(
+    r"\bconvert\s+(-?\d+(?:\.\d+)?)\s*([a-zA-Z]{1,3})\s+(?:to|into)\s+([a-zA-Z]{1,3})\b", re.I
+)
 _SEARCH_NAME = re.compile(
     r"^\W*(?:web\s*search|search the web|google|look up online)\b[:\s-]*(.*)$", re.I
 )
@@ -406,6 +464,26 @@ def plan_extra_calls(role: str, text: str, number: str | None) -> list[dict]:
         calls.append({"name": "my_memory", "arguments": {}})
     if re.search(r"forget (?:everything|my memory|me)", low):
         calls.append({"name": "forget_my_memory", "arguments": {}})
+    conv = _CONVERT.search(text)
+    if conv and "convert_units" in allowed:
+        calls.append(
+            {
+                "name": "convert_units",
+                "arguments": {
+                    "value": conv.group(1),
+                    "from_unit": conv.group(2),
+                    "to_unit": conv.group(3),
+                },
+            }
+        )
+    if (
+        re.search(r"what time is it|current time|time now|الساعة كام", low)
+        and "current_time" in allowed
+    ):
+        zone = re.search(r"\b(?:in|at)\s+([A-Za-z]+/[A-Za-z_]+)", text)
+        calls.append(
+            {"name": "current_time", "arguments": {"timezone": zone.group(1) if zone else "UTC"}}
+        )
     m = _SEARCH_NAME.match(text)
     if m and "web_search" in allowed:
         calls.append({"name": "web_search", "arguments": {"query": m.group(1).strip()}})

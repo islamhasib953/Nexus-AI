@@ -35,6 +35,7 @@ from app.core.middleware import (
     attach_request_state,
     request_id_from_request,
 )
+from app.core.observability import configure_observability
 from app.features.router import router as features_router
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
@@ -106,6 +107,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     application = FastAPI(title="Nexus-AI API", version=settings.app_version, lifespan=lifespan)
     application.state.settings = settings
+    application.state.telemetry = configure_observability(settings, application)
     if settings.identity_provider == "oidc":
         application.state.authenticator = OIDCAuthenticator(
             settings.identity_issuer_url,
