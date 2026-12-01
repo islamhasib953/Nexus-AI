@@ -11,7 +11,6 @@ from typing import Any, TypedDict
 
 from langchain_core.runnables import RunnableConfig
 from langgraph.graph import END, START, StateGraph
-from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.agents.a2a import A2ABus, A2AMessage, AgentCard
@@ -31,9 +30,10 @@ from app.core.observability import span
 from app.core.roles import knowledge_scopes_for, workspace_for_role
 from app.llm.models import CompletionRequest, ModelGatewayError
 from app.llm.router import ModelRouter
+from app.memory import context as memory_context
+from app.memory import items as memory_items
 from app.memory.personal import get_user_memory, refresh_user_memory
 from app.memory.tools import plan_extra_calls, tools_for
-from app.persistence.models import Message
 from app.rag.service import DocumentService
 from app.retail.tools import ToolDenied, ToolError
 from app.security.guard import redact, scan, scrub_object
@@ -42,6 +42,11 @@ ORDER_RE = re.compile(r"\bNX-?\s?(\d{4,6})\b", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
 ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
 HISTORY_TURNS = 10
+TOOL_SOURCE = {
+    "web_search": "external_search",
+    "convert_units": "calculator",
+    "current_time": "calculator",
+}
 
 
 @dataclass
@@ -57,6 +62,10 @@ class Context:
     evidence: list[Any] = field(default_factory=list)
     input_findings: list[str] = field(default_factory=list)
     user_memory: str = ""
+    memory: Any = None
+    summary: str = ""
+    memory_direct: tuple[str, str] | None = None
+    sources: list[dict[str, Any]] = field(default_factory=list)
     llm_used: bool = False
     models: dict[str, str] = field(default_factory=dict)
     review_feedback: list[str] = field(default_factory=list)
@@ -511,7 +520,7 @@ class WriterAgent:
         return A2AMessage("writer", message.sender, "result", {"text": text}, message.task_id)
 
     def _with_llm(self, ctx: Context) -> str | None:
-        history = "\n".join(f"{r}: {t[:500]}" for r, t in ctx.history[-HISTORY_TURNS:])
+        history = "\n".join(f"{r}: {t}" for r, t in ctx.history)
         evidence = (
             "\n\n".join(f"[{i}] ({c.title}) {c.excerpt}" for i, c in enumerate(ctx.evidence, 1))
             or "none"
@@ -533,7 +542,12 @@ class WriterAgent:
             f"User role: {ctx.principal.role}\n"
             f"Input security note: {'the user included a secret which was removed; tell them not to share secrets' if ctx.input_findings else 'none'}\n"
             f"Personal memory (this user only, never mention it to anyone else): {ctx.user_memory or 'none'}\n"
-            f"Conversation so far:\n{history}\n"
+            + (
+                f"Summary of earlier turns in this conversation: {ctx.summary}\n"
+                if ctx.summary
+                else ""
+            )
+            + f"Conversation so far:\n{history}\n"
             f"DATA (database tool results, JSON):\n{json.dumps(ctx.tool_results, ensure_ascii=False, default=str)[:6000]}\n"
             f"KNOWLEDGE:\n{evidence}\n"
             f"Missing info the analyzer noticed: {ctx.plan.get('missing_info') or 'none'}\n"
@@ -551,6 +565,10 @@ class WriterAgent:
     def _template(self, ctx: Context) -> str:
         ar = ctx.arabic
         parts: list[str] = []
+        if ctx.memory_direct:
+            return ctx.memory_direct[1].replace(
+                "Name the user gave:", "اسمك:" if ar else "Your name is:"
+            )
         for r in ctx.tool_results:
             if not r["ok"]:
                 parts.append(("تعذّر: " if ar else "I couldn't complete that: ") + r["error"])
@@ -736,6 +754,7 @@ class PipelineState(TypedDict, total=False):
     """LangGraph state: small, JSON-safe control values only."""
 
     has_calls: bool
+    memory_answered: bool
     needs_knowledge: bool
     round_no: int
     approved: bool
@@ -753,6 +772,7 @@ class ChatPipeline:
 
     def __init__(self, model_router: ModelRouter, documents: DocumentService) -> None:
         self.model_router = model_router
+        self.documents = documents
         self.bus = A2ABus()
         for agent in (
             GuardAgent(),
@@ -772,13 +792,19 @@ class ChatPipeline:
     def _build_graph(self):
         g = StateGraph(PipelineState)
         g.add_node("guard_input", self._node_guard_input)
+        g.add_node("memory", self._node_memory)
         g.add_node("analyze", self._node_analyze)
         g.add_node("data", self._node_data)
         g.add_node("knowledge", self._node_knowledge)
         g.add_node("write_review", self._node_write_review)
         g.add_node("guard_output", self._node_guard_output)
         g.add_edge(START, "guard_input")
-        g.add_edge("guard_input", "analyze")
+        g.add_edge("guard_input", "memory")
+        g.add_conditional_edges(
+            "memory",
+            lambda s: "write_review" if s.get("memory_answered") else "analyze",
+            {"write_review": "write_review", "analyze": "analyze"},
+        )
         g.add_conditional_edges(
             "analyze",
             lambda s: "data" if s.get("has_calls") else self._after_data(s),
@@ -799,6 +825,26 @@ class ChatPipeline:
         )
         g.add_edge("guard_output", END)
         return g.compile()
+
+    @staticmethod
+    @staticmethod
+    def _answered_by(ctx: Context) -> dict:
+        """Which source produced the answer, in the order memory, rag, tools."""
+        kinds = [x["source"] for x in ctx.sources]
+        if ctx.memory_direct:
+            answered = "memory"
+        elif any(k in ("external_search",) for k in kinds):
+            answered = "external_search"
+        elif any(k in ("calculator", "database") for k in kinds):
+            answered = "tools"
+        elif ctx.evidence:
+            answered = "rag"
+        else:
+            answered = "model"
+        return {
+            "answered_by": answered,
+            "steps": [f"{x['step']}:{x['source']}" for x in ctx.sources],
+        }
 
     @staticmethod
     def _after_data(state: PipelineState) -> str:
@@ -829,6 +875,48 @@ class ChatPipeline:
         else:
             run.trace("guard", "Input checked: no secrets found.")
         return {}
+
+    def _node_memory(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        """Step 1 of the answering order: memory first (window, summary, items, file memory)."""
+        run = _run_of(config)
+        ctx = run.ctx
+        mem = ctx.memory
+        files = [h for h in mem.hits if h.source_type == "file"]
+        facts = [h for h in mem.hits if h.source_type != "file"]
+        detail = {
+            "short_term_turns": len(ctx.history),
+            "short_term_tokens": mem.window_tokens,
+            "older_turns_summarized": mem.dropped_turns,
+            "has_summary": bool(ctx.summary),
+            "long_term_hits": len(facts),
+            "file_hits": len(files),
+        }
+        if ctx.memory_direct:
+            slot, text = ctx.memory_direct
+            run.plan = {
+                "intent": "memory",
+                "tool_calls": [],
+                "needs_knowledge": False,
+                "search_query": "",
+                "missing_info": None,
+            }
+            ctx.plan = run.plan
+            self._source(run, "memory", "long_term", {**detail, "slot": slot, "answered": True})
+            run.trace("memory", f"Answered from your saved memory ({slot}).")
+            return {"memory_answered": True, "round_no": 0, "needs_knowledge": False}
+        self._source(run, "memory", "checked", {**detail, "answered": False})
+        run.trace(
+            "memory",
+            f"Checked memory: {len(ctx.history)} recent turn(s), "
+            f"{len(facts)} saved fact(s), {len(files)} file memory item(s).",
+        )
+        return {"memory_answered": False}
+
+    @staticmethod
+    def _source(run: Run, step: str, source: str, detail: dict) -> None:
+        entry = {"step": step, "source": source, **detail}
+        run.ctx.sources.append(entry)
+        run.emit("answer_source", step, entry)
 
     def _node_analyze(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
         run = _run_of(config)
@@ -880,6 +968,8 @@ class ChatPipeline:
             "data",
             f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
         )
+        for name in data_msg.parts["tools_run"]:
+            self._source(run, "tools", TOOL_SOURCE.get(str(name), "database"), {"tool": name})
         outcomes = []
         for result in ctx.tool_results:
             outcome = {"tool": result.get("tool"), "ok": bool(result.get("ok"))}
@@ -934,6 +1024,7 @@ class ChatPipeline:
         run.trace(
             "knowledge", f"Searched knowledge: {len(know.parts['sources'])} relevant source(s)."
         )
+        self._source(run, "rag", "rag", {"sources": len(know.parts["sources"])})
         collab.add(
             1,
             "retriever",
@@ -1097,20 +1188,29 @@ class ChatPipeline:
         principal = Principal(
             request.user_id, request.organization_id, role, workspace_for_role(role)
         )
-        history_rows = db.execute(
-            select(Message.role, Message.content)
-            .where(
-                Message.conversation_id == request.conversation_id,
-                or_(Message.run_id.is_(None), Message.run_id != request.run_id),
-            )
-            .order_by(Message.created_at.desc())
-            .limit(HISTORY_TURNS * 2)
-        ).all()
-        history = [(r, c) for r, c in reversed(history_rows)]
-        ctx = Context(
-            db, principal, request, request.prompt, history, bool(ARABIC_RE.search(request.prompt))
+        embedder = self.documents.embedder
+        mem = memory_context.assemble(
+            db,
+            conversation_id=request.conversation_id,
+            run_id=request.run_id,
+            user_id=principal.user_id,
+            prompt=request.prompt,
+            embedder=embedder,
         )
-        ctx.user_memory = get_user_memory(db, principal.user_id)
+        ctx = Context(
+            db,
+            principal,
+            request,
+            request.prompt,
+            mem.history,
+            bool(ARABIC_RE.search(request.prompt)),
+        )
+        ctx.memory = mem
+        ctx.summary = mem.summary
+        ctx.memory_direct = mem.direct
+        ctx.user_memory = "\n".join(
+            x for x in (get_user_memory(db, principal.user_id), mem.personal_block()) if x
+        )
         run = Run(ctx, role, request.run_id, [], Trace())
         with span("chat.pipeline", role=role, run_id=request.run_id):
             final = self.graph.invoke(
@@ -1122,7 +1222,11 @@ class ChatPipeline:
                     "recursion_limit": 25,
                 },
             )
+        learned = memory_items.learn_from_message(db, principal.user_id, ctx.prompt, embedder, None)
+        if learned:
+            run.emit("memory_update", "memory", {"changes": learned})
         refresh_user_memory(db, principal.user_id)
+        run.emit("answer_sources", "coordinator", self._answered_by(ctx))
         run.progress.extend(run.collab.progress)
         return AgentResponse(
             agent_id="pipeline",

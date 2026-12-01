@@ -20,6 +20,7 @@ from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
 from app.api.routes.knowledge import admin_router as knowledge_admin_router
 from app.api.routes.knowledge import router as knowledge_router
+from app.api.routes.memory import router as memory_router
 from app.api.routes.notifications import router as notifications_router
 from app.api.routes.operations import router as operations_router
 from app.api.routes.tools import router as tools_router
@@ -163,6 +164,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(trace_router)
     application.include_router(accounts_router)
     application.include_router(knowledge_router)
+    application.include_router(memory_router)
     application.include_router(knowledge_admin_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)

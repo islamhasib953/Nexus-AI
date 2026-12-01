@@ -367,6 +367,8 @@ ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     ("POST", "/api/v1/knowledge/documents"): "own private file CRUD",
     ("POST", "/api/v1/knowledge/upload"): "own private file CRUD",
     ("POST", "/api/v1/knowledge/search"): "read-only search",
+    ("DELETE", "/api/v1/memory/items/{item_id}"): "own memory item only; audited",
+    ("DELETE", "/api/v1/memory/items"): "clears the caller's own memory only; audited",
     ("DELETE", "/api/v1/knowledge/documents/{document_id}"): "own private file only "
     "(allow_shared is false); shared documents have no delete route",
     ("POST", "/api/v1/tools/execute"): "legacy MCP demo tools for the internal_member role, "

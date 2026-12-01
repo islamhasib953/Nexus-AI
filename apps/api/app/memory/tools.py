@@ -145,12 +145,20 @@ def finance_order_view(db, principal, args):
 
 
 def my_memory(db, principal, args):
+    from app.memory.items import live_items
+
     summary = personal.refresh_user_memory(db, principal.user_id).summary
+    saved = [f"- {i.text}" for i in live_items(db, principal.user_id)]
+    if saved:
+        summary = (summary + "\nSaved items:\n" + "\n".join(saved[:30])).strip()
     return {"memory": summary or "Nothing remembered yet.", "scope": "private to you"}
 
 
 def forget_my_memory(db, principal, args):
-    return {"forgotten": personal.forget_user_memory(db, principal.user_id)}
+    from app.memory.items import forget_all_items
+
+    n = forget_all_items(db, principal.user_id)
+    return {"forgotten": personal.forget_user_memory(db, principal.user_id) or n > 0}
 
 
 def web_search_tool(db, principal, args):

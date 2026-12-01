@@ -80,6 +80,10 @@ def _ingest(
         outcome="success",
         details={"title": document.title, "scope": scope},
     )
+    if scope == f"private:{principal.user_id}":
+        from app.memory.items import remember_file
+
+        remember_file(db, principal.user_id, document.id, document.title, content, service.embedder)
     db.commit()
     redacted = len(find_secrets(content))
     return {
@@ -189,6 +193,10 @@ def delete_document(
         owner_id=principal.user_id,
         allow_shared=False,
     )
+    if ok:
+        from app.memory.items import forget_by_source
+
+        forget_by_source(db, principal.user_id, document_id)
     record_audit(
         db,
         principal,

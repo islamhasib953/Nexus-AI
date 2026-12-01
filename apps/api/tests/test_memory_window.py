@@ -26,7 +26,7 @@ def test_budget_drops_oldest_and_keeps_newest_last():
 
 def test_single_oversized_turn_is_truncated_not_dropped():
     w = build_window([("user", "z" * 50000)], budget=300)
-    assert len(w.kept) == 1 and estimate_tokens(w.kept[0][1]) <= 420
+    assert len(w.kept) == 1 and estimate_tokens(w.kept[0][1]) <= 110
 
 
 def test_arabic_costs_more_tokens_per_char():

@@ -52,11 +52,12 @@ def build_window(
     """Newest turns that fit `budget - reserve` tokens. The newest turn is always kept."""
     budget = budget or history_budget()
     room = max(100, budget - reserve)
+    cap = max(60, min(TURN_MAX_TOKENS, room // 3))
     kept: list[tuple[str, str]] = []
     used = 0
     for i in range(len(history) - 1, -1, -1):
         role, text = history[i]
-        text = _truncate_to_tokens(text, TURN_MAX_TOKENS)
+        text = _truncate_to_tokens(text, cap)
         cost = estimate_tokens(text) + 4
         if kept and used + cost > room:
             return Window(kept, list(history[: i + 1]), used, budget)
