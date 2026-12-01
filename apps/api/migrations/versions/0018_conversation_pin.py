@@ -12,7 +12,7 @@ depends_on = None
 def upgrade() -> None:
     op.add_column(
         "conversations",
-        sa.Column("is_pinned", sa.Boolean(), nullable=False, server_default=sa.text("0")),
+        sa.Column("is_pinned", sa.Boolean(), nullable=False, server_default=sa.false()),
     )
 
 

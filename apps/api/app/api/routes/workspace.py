@@ -278,7 +278,7 @@ def rename_conversation(
     if body.title is not None:
         conversation.title = scan(body.title.strip()).text or conversation.title
     if body.is_pinned is not None:
-        conversation.is_pinned = int(body.is_pinned)
+        conversation.is_pinned = body.is_pinned
     record_audit(
         db,
         principal,
