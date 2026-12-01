@@ -41,7 +41,10 @@ def extract_text(filename: str, data: bytes) -> str:
 
         try:
             document = docx.Document(io.BytesIO(data))
-            return "\n".join(p.text for p in document.paragraphs)
+            parts = [p.text for p in document.paragraphs]
+            for table in document.tables:  # tables hold prices, zones and fees
+                parts += [" | ".join(c.text.strip() for c in row.cells) for row in table.rows]
+            return "\n".join(parts)
         except Exception as error:
             raise UnsupportedFile("The Word document could not be read.") from error
     raise UnsupportedFile("Supported files: PDF, DOCX, TXT, MD, CSV, JSON.")

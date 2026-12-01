@@ -261,3 +261,66 @@ documents:
   scope: admin_kb
   language: en
   version: '1.0'
+- file: customer_kb/nexus-retail-in-depth.pdf
+  docx: customer_kb/nexus-retail-in-depth.docx
+  source: customer_kb/nexus-retail-in-depth.md
+  title: Nexus Retail In Depth Company Overview
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/fields-of-work.pdf
+  docx: customer_kb/fields-of-work.docx
+  source: customer_kb/fields-of-work.md
+  title: Fields Of Work
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/services-offered.pdf
+  docx: customer_kb/services-offered.docx
+  source: customer_kb/services-offered.md
+  title: Services Offered
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/stores-and-contact.pdf
+  docx: customer_kb/stores-and-contact.docx
+  source: customer_kb/stores-and-contact.md
+  title: Stores Channels And Contact
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/business-and-corporate-customers.pdf
+  docx: customer_kb/business-and-corporate-customers.docx
+  source: customer_kb/business-and-corporate-customers.md
+  title: Business And Corporate Customers
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: customer_kb/glossary.pdf
+  docx: customer_kb/glossary.docx
+  source: customer_kb/glossary.md
+  title: Glossary
+  scope: customer_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/business-model-and-operations.pdf
+  docx: company_kb/business-model-and-operations.docx
+  source: company_kb/business-model-and-operations.md
+  title: Business Model And Operations
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/brand-voice-and-communication.pdf
+  docx: company_kb/brand-voice-and-communication.docx
+  source: company_kb/brand-voice-and-communication.md
+  title: Brand Voice And Customer Communication
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
+- file: company_kb/assistant-capabilities.pdf
+  docx: company_kb/assistant-capabilities.docx
+  source: company_kb/assistant-capabilities.md
+  title: Assistant Capabilities And Limits
+  scope: company_kb
+  language: en+ar
+  version: '1.0'
