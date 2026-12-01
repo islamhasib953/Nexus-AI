@@ -49,6 +49,7 @@ class Settings(BaseSettings):
     qdrant_collection: str = "nexus_chunks"
     qdrant_path: str = ""
     qdrant_api_key: str = ""
+    qdrant_timeout_seconds: float = 60
     # "qdrant" (default) or "db" (embedding_json cosine; only when set explicitly)
     rag_backend: Literal["qdrant", "db"] = "qdrant"
     mcp_remote_url: str = ""

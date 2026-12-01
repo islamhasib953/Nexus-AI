@@ -14,6 +14,7 @@ database afterwards, so a stale or wrong vector can never widen access.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass
 from typing import Any
 
@@ -103,6 +104,8 @@ class QdrantVectorStore:
         path: str = "",
         api_key: str = "",
         client: QdrantClient | None = None,
+        timeout: float = 60,
+        retry_delay: float = 2.0,
     ) -> None:
         self.url = url.rstrip("/")
         self.path = path
@@ -111,7 +114,7 @@ class QdrantVectorStore:
             self.client = client
             self.mode = "injected"
         elif self.url:
-            self.client = QdrantClient(url=self.url, api_key=api_key or None, timeout=10)
+            self.client = QdrantClient(url=self.url, api_key=api_key or None, timeout=timeout)
             self.mode = "server"
         elif path and path != ":memory:":
             self.client = QdrantClient(path=path)
@@ -119,6 +122,7 @@ class QdrantVectorStore:
         else:
             self.client = QdrantClient(location=":memory:")
             self.mode = "local-memory"
+        self.retry_delay = retry_delay
         self._ready_dimensions: int | None = None
 
     @classmethod
@@ -128,6 +132,7 @@ class QdrantVectorStore:
             settings.qdrant_collection,
             path=settings.qdrant_path,
             api_key=settings.qdrant_api_key,
+            timeout=settings.qdrant_timeout_seconds,
         )
 
     # -- collection management -------------------------------------------------------------
@@ -182,6 +187,19 @@ class QdrantVectorStore:
             return 0
         return int(self.client.count(self.collection, exact=True).count)
 
+    def _with_retry(self, action, attempts: int = 3):
+        """Retry a Qdrant call that timed out or dropped, e.g. a slow first start."""
+        for attempt in range(1, attempts + 1):
+            try:
+                return action()
+            except VectorStoreError:
+                raise
+            except Exception:
+                if attempt == attempts:
+                    raise
+                logger.warning("Qdrant call failed (attempt %s), retrying", attempt)
+                time.sleep(self.retry_delay * attempt)
+
     # -- writes ----------------------------------------------------------------------------
     def upsert(self, points: list[VectorPoint], dimensions: int) -> None:
         if not points:
@@ -192,15 +210,15 @@ class QdrantVectorStore:
                     f"Vector has {len(point.vector)} dimensions, expected {dimensions}."
                 )
         try:
-            self.ensure_collection(dimensions)
+            self._with_retry(lambda: self.ensure_collection(dimensions))
             for start in range(0, len(points), 64):
-                self.client.upsert(
-                    self.collection,
-                    points=[
-                        models.PointStruct(id=p.point_id, vector=p.vector, payload=p.payload)
-                        for p in points[start : start + 64]
-                    ],
-                    wait=True,
+                batch = [
+                    models.PointStruct(id=p.point_id, vector=p.vector, payload=p.payload)
+                    for p in points[start : start + 64]
+                ]
+                # Upserting the same point ids again is harmless, so a retry is safe.
+                self._with_retry(
+                    lambda batch=batch: self.client.upsert(self.collection, points=batch, wait=True)
                 )
         except VectorStoreError:
             raise
