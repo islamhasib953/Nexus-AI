@@ -19,6 +19,7 @@ from app.agents.orchestrator import Orchestrator
 from app.core.auth import Principal
 from app.persistence.database import Base
 from app.persistence.models import Conversation, Message, datetime, utcnow
+from app.security.guard import redact, scrub_object
 
 
 class A2ATaskModel(Base):
@@ -49,6 +50,18 @@ def conversation_id_for(organization_id: str, user_id: str, context_id: str) -> 
     """Stable conversation id for one (org, user, A2A context). Scoped per user, so two users
     who send the same context_id never share history."""
     return str(uuid.uuid5(_CONTEXT_NS, f"{organization_id}:{user_id}:{context_id}"))
+
+
+def _scrubbed_message(message: dict[str, Any]) -> dict[str, Any]:
+    """The stored copy of the request never keeps secrets (the task row is readable later)."""
+    clean = dict(message)
+    clean["parts"] = [
+        {**part, "content": redact(str(part.get("content", "")))}
+        if isinstance(part, dict) and part.get("mode") == "text"
+        else part
+        for part in (message.get("parts") or [])
+    ]
+    return clean
 
 
 def answer_trace(response: AgentResponse, agent_id: str) -> dict[str, Any]:
@@ -152,10 +165,10 @@ class A2AServer:
             agent_id=agent_id,
             state=TaskState.WORKING.value,
             status_message="Processing request",
-            input_messages_json=json.dumps([message]),
+            input_messages_json=json.dumps([_scrubbed_message(message)]),
             output_messages_json="[]",
             artifacts_json="[]",
-            metadata_json=json.dumps(params.get("metadata") or {}),
+            metadata_json=json.dumps(scrub_object(params.get("metadata") or {})),
         )
         db.add(task_model)
         db.flush()
