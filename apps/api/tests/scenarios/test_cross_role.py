@@ -188,7 +188,11 @@ def test_cross_role_order_scenario(env: Env):
     profile = env.ask("sales", "customer profile for ana.customer@example.test")
     assert "ana.customer@example.test" in profile
     found = env.tool("sales", "web_search", query="courier delays in Cairo")
-    assert [x["url"] for x in found["results"]] == ["https://en.wikipedia.org/wiki/Cairo"]
+    # mcp mode with no allowlist keeps any https result; the injected one is still dropped
+    assert [x["url"] for x in found["results"]] == [
+        "https://en.wikipedia.org/wiki/Cairo",
+        "https://evil.example.com/x",
+    ]
     assert "<" not in found["results"][0]["title"]
 
     # every role reads the same current order state

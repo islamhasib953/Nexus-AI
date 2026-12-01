@@ -12,7 +12,7 @@ from pydantic import create_model
 from sqlalchemy.orm import Session
 
 from app.core.auth import Principal
-from app.memory.tools import all_tools, run_tool, tools_for
+from app.memory.tools import all_tools, run_tool
 
 
 def build_langchain_tool(db: Session, principal: Principal, name: str) -> StructuredTool:
@@ -29,7 +29,3 @@ def build_langchain_tool(db: Session, principal: Principal, name: str) -> Struct
         description=spec.description,
         args_schema=schema,
     )
-
-
-def langchain_tools_for(db: Session, principal: Principal) -> list[StructuredTool]:
-    return [build_langchain_tool(db, principal, t.name) for t in tools_for(principal.role)]

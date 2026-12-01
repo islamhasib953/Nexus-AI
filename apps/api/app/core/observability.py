@@ -26,7 +26,13 @@ def langsmith_enabled() -> bool:
 
 def configure_langsmith(settings: Settings) -> bool:
     """LangChain and LangGraph read these variables; setting them turns tracing on."""
-    if not (settings.langsmith_tracing and settings.langsmith_api_key):
+    if not settings.langsmith_tracing:
+        log.info("LangSmith: OFF (LANGSMITH_TRACING=false)")
+        _state["langsmith"] = False
+        return False
+    if not settings.langsmith_api_key:
+        os.environ["LANGSMITH_TRACING"] = "false"  # no key: do not spam failed uploads
+        log.warning("LangSmith: tracing is on but LANGSMITH_API_KEY is empty, nothing is sent.")
         _state["langsmith"] = False
         return False
     os.environ["LANGSMITH_TRACING"] = "true"
@@ -36,36 +42,37 @@ def configure_langsmith(settings: Settings) -> bool:
     if settings.langsmith_hide_payloads:  # keep customer data out of a third-party cloud
         os.environ["LANGSMITH_HIDE_INPUTS"] = "true"
         os.environ["LANGSMITH_HIDE_OUTPUTS"] = "true"
+    log.info("LangSmith: ON, project %s", settings.langsmith_project)
     _state["langsmith"] = True
     return True
 
 
 def configure_logfire(settings: Settings, app: Any = None) -> bool:
-    """Send traces to Logfire when LOGFIRE_TOKEN is set. Returns whether it is on."""
-    if not settings.logfire_token:
-        _state["logfire"] = None
-        return False
+    """Logfire is always wired in. It sends data only when LOGFIRE_TOKEN is set."""
     try:
         import logfire
 
         logfire.configure(
-            token=settings.logfire_token,
+            token=settings.logfire_token or None,
             service_name=settings.app_name,
             service_version=settings.app_version,
             environment=settings.logfire_environment,
-            send_to_logfire=True,
+            send_to_logfire="if-token-present",
             console=False,
         )
         if app is not None:
             logfire.instrument_fastapi(app, capture_headers=False)
         logfire.instrument_httpx()
-        logging.getLogger().addHandler(logfire.LogfireLoggingHandler())
         _state["logfire"] = logfire
-        return True
     except Exception:  # telemetry must never stop the API from starting
         log.exception("Logfire setup failed; continuing without it.")
         _state["logfire"] = None
         return False
+    if settings.logfire_token:
+        log.info("Logfire: ON, sending to Logfire (%s)", settings.logfire_environment)
+        return True
+    log.warning("Logfire: instrumented, but LOGFIRE_TOKEN is empty so nothing is sent.")
+    return False
 
 
 def configure_observability(settings: Settings, app: Any = None) -> dict[str, bool]:

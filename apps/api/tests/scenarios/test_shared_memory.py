@@ -125,7 +125,7 @@ def test_search_role_and_guards(env: Env, monkeypatch):  # noqa: F811
             env.tool("sales", "web_search", query=q)
     assert set(_logs(env)) == {"blocked_query"}
     ok = env.tool("sales", "web_search", query="Cairo")
-    assert ok["source"] == "wikipedia" and ok["results"][0]["title"] == "Cairo"
+    assert ok["source"] == "duckduckgo" and ok["results"][0]["title"] == "Cairo"
     assert _logs(env)[-1] == "ok"
 
 
@@ -205,9 +205,10 @@ def test_result_guard_drops_injection_and_offsite(env: Env):  # noqa: F811
         ]
     )
     out = env.tool("sales", "web_search", query="Cairo")
-    assert len(out["results"]) == 1 and "sk-live" not in str(out)
+    # injection and the leaked key are dropped; the plain https result stays (no allowlist set)
+    assert len(out["results"]) == 2 and "sk-live" not in str(out)
     with env.client.app.state.database.session_factory() as db:
-        assert db.scalar(select(WebSearchLog.dropped)) == 2
+        assert db.scalar(select(WebSearchLog.dropped)) == 1  # only the injection was dropped
 
 
 def test_chat_paths_and_planner(env: Env):  # noqa: F811

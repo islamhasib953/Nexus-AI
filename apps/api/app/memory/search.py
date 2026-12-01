@@ -76,7 +76,7 @@ def _provider_mode() -> str:
     settings = get_settings()
     mode = settings.web_search_provider
     if mode == "auto":
-        return "mcp" if settings.mcp_server_url else "wikipedia"
+        return "mcp"  # the in-process MCP server means MCP search is always available
     return mode
 
 

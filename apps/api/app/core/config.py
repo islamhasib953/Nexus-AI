@@ -52,16 +52,18 @@ class Settings(BaseSettings):
     # "qdrant" (default) or "db" (embedding_json cosine; only when set explicitly)
     rag_backend: Literal["qdrant", "db"] = "qdrant"
     mcp_remote_url: str = ""
-    # Our MCP server (app/mcp_server, streamable HTTP). Empty = built-in tools only.
+    # Our MCP server (app/mcp_server, streamable HTTP). Empty = the same server in-process,
+    # still spoken to over the MCP protocol.
     mcp_server_url: str = ""
     mcp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
     # "auto": the MCP search tool when MCP_SERVER_URL is set (Wikipedia if it is unreachable);
     # "mcp": MCP only; "wikipedia": the built-in restricted search.
     web_search_provider: Literal["auto", "mcp", "wikipedia"] = "auto"
-    # Telemetry. Both are free-tier services and stay off until you set a key.
+    # Telemetry is on by default. Logfire and LangSmith (free tiers) need a key to send anything;
+    # without one the app logs that and keeps running.
     logfire_token: str = ""
     logfire_environment: str = "development"
-    langsmith_tracing: bool = False
+    langsmith_tracing: bool = True
     langsmith_api_key: str = ""
     # True (default): traces keep structure and timing but inputs/outputs are hidden.
     langsmith_hide_payloads: bool = True

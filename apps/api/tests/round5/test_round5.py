@@ -16,8 +16,9 @@ def test_gemini_embeddings_rejected():
         Settings(embedding_provider="gemini")
 
 
-def test_telemetry_is_off_without_keys():
+def test_telemetry_wired_but_sends_nothing_without_keys():
     s = Settings()
+    # Logfire and LangSmith are on by default; with no keys nothing leaves the process.
     assert observability.configure_observability(s) == {"logfire": False, "langsmith": False}
     with observability.span("noop", a=1):
         pass
@@ -60,9 +61,18 @@ def test_impl_tools():
     assert out["results"][0]["title"] == "t"
 
 
-def test_client_disabled_raises():
-    with pytest.raises(MCPUnavailable):
-        MCPToolClient("").call_tool("calculate", {})
+def test_client_defaults_to_in_process_server():
+    # Empty URL: the same app/mcp_server, reached in-process over the MCP protocol.
+    client = MCPToolClient("")
+    assert client.enabled
+    assert client.mode == "in-process"
+    assert {t["name"] for t in client.list_tools()} == {
+        "web_search",
+        "calculate",
+        "convert_units",
+        "current_time",
+    }
+    assert client.call_tool("calculate", {"expression": "6*7"})["result"] == 42
 
 
 @pytest.fixture()
@@ -98,6 +108,12 @@ def test_real_mcp_roundtrip(mcp_server):
     assert client.call_tool("convert_units", {"value": 1, "from_unit": "kg", "to_unit": "lb"})[
         "result"
     ] == pytest.approx(2.204623, rel=1e-4)
+
+
+def test_auto_provider_uses_mcp_by_default():
+    from app.memory import search
+
+    assert search._provider_mode() == "mcp"
 
 
 def test_search_uses_mcp_and_falls_back(monkeypatch):

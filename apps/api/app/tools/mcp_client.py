@@ -1,7 +1,10 @@
-"""Client for the Nexus MCP server (official `mcp` SDK, streamable HTTP).
+"""Client for the Nexus MCP server (official `mcp` SDK).
 
 Sync wrapper so the existing sync pipeline can call it. A new session per call keeps it simple
-and stateless; the server runs with stateless HTTP.
+and stateless. Two ways to reach the server, both over the MCP protocol:
+
+- MCP_SERVER_URL set: streamable HTTP to the standalone server (the compose `mcp` service).
+- MCP_SERVER_URL empty: the same app/mcp_server in-process, over in-memory MCP streams.
 """
 
 import asyncio
@@ -13,7 +16,7 @@ from app.core.config import get_settings
 
 
 class MCPUnavailable(RuntimeError):
-    """The MCP server is not configured or did not answer."""
+    """The MCP server did not answer or the tool call failed."""
 
 
 def _run(coro_factory):
@@ -50,23 +53,31 @@ class MCPToolClient:
 
     @property
     def enabled(self) -> bool:
-        return bool(self.url)
+        return True  # empty URL means the in-process server; MCP tools are always reachable
+
+    @property
+    def mode(self) -> str:
+        return "http" if self.url else "in-process"
 
     async def _with_session(self, fn):
-        import httpx
-        from mcp import ClientSession
-        from mcp.client.streamable_http import streamable_http_client
+        if self.url:
+            import httpx
+            from mcp import ClientSession
+            from mcp.client.streamable_http import streamable_http_client
 
-        async with httpx.AsyncClient(timeout=self.timeout) as http:
-            async with streamable_http_client(self.url, http_client=http) as (read, write, _):
-                async with ClientSession(read, write) as session:
-                    await session.initialize()
-                    return await fn(session)
+            async with httpx.AsyncClient(timeout=self.timeout) as http:
+                async with streamable_http_client(self.url, http_client=http) as (read, write, _):
+                    async with ClientSession(read, write) as session:
+                        await session.initialize()
+                        return await fn(session)
+        from mcp.shared.memory import create_connected_server_and_client_session
+
+        from app.mcp_server.server import mcp as in_process_server
+
+        async with create_connected_server_and_client_session(in_process_server) as session:
+            return await fn(session)
 
     def list_tools(self) -> list[dict[str, Any]]:
-        if not self.enabled:
-            raise MCPUnavailable("MCP server is not configured.")
-
         async def go(session):
             listed = await session.list_tools()
             return [
@@ -80,9 +91,6 @@ class MCPToolClient:
             raise MCPUnavailable("MCP server did not answer.") from error
 
     def call_tool(self, name: str, arguments: dict[str, Any]) -> dict:
-        if not self.enabled:
-            raise MCPUnavailable("MCP server is not configured.")
-
         async def go(session):
             return await session.call_tool(name, arguments)
 
