@@ -15,6 +15,7 @@ import statistics
 import sys
 import tempfile
 import threading
+import uuid
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,8 @@ BUDGETS_MS = {
     "POST /api/v1/conversations": 700.0,
     "POST /api/v1/conversations/{id}/runs": 1200.0,
     "GET /api/v1/approvals": 500.0,
+    "GET /api/v1/memory/items": 500.0,
+    "POST /api/v1/a2a (tasks/send)": 3000.0,
 }
 
 
@@ -127,6 +130,24 @@ def run_load(requests: int, workers: int) -> int:
                 headers=headers,
             ),
             "GET /api/v1/approvals": lambda: client.get(f"{API}/approvals", headers=admin),
+            "GET /api/v1/memory/items": lambda: client.get(f"{API}/memory/items", headers=headers),
+            "POST /api/v1/a2a (tasks/send)": lambda: client.post(
+                f"{API}/a2a",
+                headers=headers,
+                json={
+                    "jsonrpc": "2.0",
+                    "id": "load",
+                    "method": "tasks/send",
+                    "params": {
+                        "id": uuid.uuid4().hex[:30],
+                        "context_id": "load",
+                        "message": {
+                            "role": "user",
+                            "parts": [{"mode": "text", "content": "what is my name"}],
+                        },
+                    },
+                },
+            ),
         }
         results = {label: Result(label) for label in endpoints}
         per_endpoint = max(1, requests // len(endpoints))
