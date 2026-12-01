@@ -1,4 +1,16 @@
 services:
+  fastembed-perms:
+    # The named volume is created root-owned, but the api runs as uid 10001 and must write
+    # the model cache. One-shot fix, safe to repeat; also repairs an existing root-owned volume.
+    build:
+      context: ./apps/api
+    user: root
+    command: chown -R 10001:10001 /tmp/fastembed_cache
+    healthcheck:
+      disable: true
+    volumes:
+      - fastembed-cache:/tmp/fastembed_cache
+    restart: "no"
   api:
     build:
       context: ./apps/api
@@ -20,7 +32,10 @@ services:
     volumes:
       - ./apps/api:/app
       - fastembed-cache:/tmp/fastembed_cache
-    command: sh -c "uv run alembic upgrade head && uv run python scripts/seed_demo.py && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
+    command: >
+      sh -c "uv run alembic upgrade head
+      && (uv run python scripts/seed_demo.py || echo 'WARNING: seed_demo failed, starting the API anyway')
+      && uv run uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health/live')"]
       interval: 15s
@@ -28,6 +43,8 @@ services:
       retries: 5
       start_period: 600s
     depends_on:
+      fastembed-perms:
+        condition: service_completed_successfully
       postgres:
         condition: service_healthy
       qdrant:
