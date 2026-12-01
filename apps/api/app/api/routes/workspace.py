@@ -34,7 +34,7 @@ checkpoint_store = PostgresCheckpointStore()
 
 
 class DevSessionRequest(BaseModel):
-    profile: Literal["admin", "internal", "customer", "other"]
+    profile: Literal["internal", "customer", "other"]
 
 
 class CreateConversationRequest(BaseModel):
