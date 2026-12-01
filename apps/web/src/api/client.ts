@@ -8,7 +8,7 @@ export type Account = {
   workspace: string;
   organization_id: string;
 };
-export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string };
+export type Conversation = { id: string; title: string; workspace: string; created_at: string; updated_at: string; is_pinned?: boolean };
 export type ToolResult = { tool: string; ok: boolean; data?: Record<string, unknown>; error?: string };
 export type Citation = { title: string; document_id?: string; chunk_index?: number; excerpt?: string };
 export type MessageMeta = { tool_results?: ToolResult[]; citations?: Citation[]; run_id?: string };
@@ -108,6 +108,7 @@ export const listConversations = () => request<{ items: Conversation[] }>("/api/
 export const createConversation = (title = "New conversation") => request<Conversation>("/api/v1/conversations", json("POST", { title }));
 export const getConversation = (id: string) => request<ConversationDetail>(`/api/v1/conversations/${id}`);
 export const renameConversation = (id: string, title: string) => request<Conversation>(`/api/v1/conversations/${id}`, json("PATCH", { title }));
+export const pinConversation = (id: string, is_pinned: boolean) => request<Conversation>(`/api/v1/conversations/${id}`, json("PATCH", { is_pinned }));
 export const deleteConversation = (id: string) => request<void>(`/api/v1/conversations/${id}`, { method: "DELETE" });
 export const createRun = (id: string, content: string) => request<Run>(`/api/v1/conversations/${id}/runs`, json("POST", { content }));
 export const cancelRun = (id: string) => request<Run>(`/api/v1/runs/${id}/cancel`, { method: "POST" });

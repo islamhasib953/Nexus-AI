@@ -94,3 +94,15 @@ describe("Sidebar", () => {
     expect(p.onPage).toHaveBeenCalledWith("approvals");
   });
 });
+
+describe("Sidebar pin", () => {
+  it("pins and unpins a conversation and marks pinned ones", async () => {
+    const onPin = vi.fn();
+    setup({ onPin, items: [{ ...conv("c1", "Order help"), is_pinned: true }, conv("c2", "Other")] });
+    expect(screen.getByText(/📌 Order help/)).toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Unpin Order help"));
+    expect(onPin).toHaveBeenCalledWith("c1", false);
+    await userEvent.click(screen.getByLabelText("Pin Other"));
+    expect(onPin).toHaveBeenCalledWith("c2", true);
+  });
+});

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, renameConversation } from "./api/client";
+import { Account, clearAccessToken, Conversation, ConversationDetail, createConversation, deleteConversation, getAccount, getConversation, hasToken, listConversations, pinConversation, renameConversation } from "./api/client";
 import Admin from "./components/Admin";
 import Desk from "./features/Desk";
 import ApprovalsPanel from "./components/ApprovalsPanel";
@@ -57,6 +57,7 @@ function Shell() {
     <div className={navOpen ? "app app--nav" : "app"}>
       <button className="scrim" aria-label={t("app.closeMenu")} tabIndex={-1} onClick={() => setNavOpen(false)} />
       <Sidebar account={account} items={items} loading={loadingList} activeId={active?.id ?? ""} page={page} onPage={(p) => { setPage(p); setNavOpen(false); }} onSelect={(id) => { setNavOpen(false); return open(id); }} onNew={() => { setNavOpen(false); return newChat(); }}
+        onPin={async (id, pinned) => { await pinConversation(id, pinned); await refreshList(); }}
         onRename={async (id, title) => { await renameConversation(id, title); await refreshList(); if (active?.id === id) await open(id); }}
         onDelete={async (id) => { await deleteConversation(id); await refreshList(); if (active?.id === id) { const rest = (await listConversations()).items; if (rest[0]) await open(rest[0].id); else setActive(null); } }}
         onSignOut={signOut} />

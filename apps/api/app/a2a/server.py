@@ -100,6 +100,10 @@ class A2AServer:
             raise ValueError("A2A message must contain text content in parts.")
 
         task_id = params.get("id") or str(uuid.uuid4())
+        if not isinstance(task_id, str) or not 0 < len(task_id) <= 36:
+            raise ValueError("Task id must be a string of 1 to 36 characters.")
+        if db.get(A2ATaskModel, task_id) is not None:
+            raise ValueError("Task id is already in use.")
         context_id = params.get("context_id") or str(uuid.uuid4())
         agent_id = params.get("agent_id") or "orchestrator"
 
@@ -126,6 +130,7 @@ class A2AServer:
             workspace=principal.workspace,
             conversation_id=context_id,
             run_id=task_id,
+            role=principal.role,
         )
 
         try:
@@ -179,6 +184,7 @@ class A2AServer:
             select(A2ATaskModel).where(
                 A2ATaskModel.id == task_id,
                 A2ATaskModel.organization_id == principal.organization_id,
+                A2ATaskModel.requester_id == principal.user_id,
             )
         )
         if not task_model:
@@ -195,6 +201,7 @@ class A2AServer:
             select(A2ATaskModel).where(
                 A2ATaskModel.id == task_id,
                 A2ATaskModel.organization_id == principal.organization_id,
+                A2ATaskModel.requester_id == principal.user_id,
             )
         )
         if not task_model:

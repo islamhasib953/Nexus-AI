@@ -5,6 +5,7 @@ endpoint (tasks/send, tasks/get, tasks/cancel) is served by app/a2a over the
 legacy orchestrator and is authenticated.
 """
 
+import logging
 from dataclasses import asdict
 from typing import Any
 
@@ -19,6 +20,7 @@ from app.core.auth import Principal, require_principal
 from app.persistence.database import Database
 
 router = APIRouter(prefix="/api/v1/a2a", tags=["a2a"])
+logger = logging.getLogger(__name__)
 rpc_router = APIRouter(tags=["a2a"])
 
 _AGENTS = (GuardAgent, AnalyzerAgent, DataAgent, KnowledgeAgent, WriterAgent)
@@ -158,11 +160,12 @@ def handle_a2a_rpc(
                 error=JSONRPCError(code=-32602, message=str(e)),
             ).model_dump(),
         )
-    except Exception as e:
+    except Exception:
+        logger.exception("A2A request failed")
         return JSONResponse(
             status_code=500,
             content=JSONRPCResponse(
                 id=req_id,
-                error=JSONRPCError(code=-32603, message=f"Internal error: {str(e)}"),
+                error=JSONRPCError(code=-32603, message="Internal error"),
             ).model_dump(),
         )

@@ -7,9 +7,9 @@ import NotificationsBell from "./NotificationsBell";
 
 export type Page = "chat" | "admin" | "approvals" | "desk";
 
-export default function Sidebar({ account, items, loading = false, activeId, page, onPage, onSelect, onNew, onRename, onDelete, onSignOut }: {
+export default function Sidebar({ account, items, loading = false, activeId, page, onPage, onSelect, onNew, onRename, onDelete, onSignOut, onPin }: {
   account: Account; items: Conversation[]; loading?: boolean; activeId: string; page: Page; onPage: (p: Page) => void;
-  onSelect: (id: string) => void | Promise<void>; onNew: () => void | Promise<void>; onRename: (id: string, title: string) => void | Promise<void>; onDelete: (id: string) => void | Promise<void>; onSignOut: () => void;
+  onSelect: (id: string) => void | Promise<void>; onNew: () => void | Promise<void>; onRename: (id: string, title: string) => void | Promise<void>; onDelete: (id: string) => void | Promise<void>; onSignOut: () => void; onPin?: (id: string, pinned: boolean) => void | Promise<void>;
 }) {
   const [editing, setEditing] = useState("");
   const [title, setTitle] = useState("");
@@ -47,8 +47,9 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
               <span className="confirm">Delete? <button className="link link--danger" onClick={() => { setConfirm(""); void onDelete(c.id); }}>Yes</button><button className="link" onClick={() => setConfirm("")}>No</button></span>
             ) : (
               <>
-                <button className="conv__title" dir="auto" onClick={() => { onPage("chat"); void onSelect(c.id); }} title={c.title} aria-current={c.id === activeId && page === "chat" ? "true" : undefined}>{c.title}</button>
+                <button className="conv__title" dir="auto" onClick={() => { onPage("chat"); void onSelect(c.id); }} title={c.title} aria-current={c.id === activeId && page === "chat" ? "true" : undefined}>{c.is_pinned ? "📌 " : ""}{c.title}</button>
                 <span className="conv__actions">
+                  {onPin && <button className="icon" aria-label={`${c.is_pinned ? "Unpin" : "Pin"} ${c.title}`} aria-pressed={!!c.is_pinned} title={c.is_pinned ? "Unpin" : "Pin"} onClick={() => void onPin(c.id, !c.is_pinned)}>{c.is_pinned ? "📌" : "📍"}</button>}
                   <button className="icon" aria-label={`Rename ${c.title}`} title="Rename" onClick={() => { setEditing(c.id); setTitle(c.title); }}>✎</button>
                   <button className="icon" aria-label={`Delete ${c.title}`} title="Delete" onClick={() => setConfirm(c.id)}>🗑</button>
                 </span>

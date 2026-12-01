@@ -97,6 +97,7 @@ class Orchestrator:
                 workspace=request.workspace,
                 conversation_id=request.conversation_id,
                 run_id=request.run_id,
+                role=request.role,
             )
             if guard_result.flagged
             else request
