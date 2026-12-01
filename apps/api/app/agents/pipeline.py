@@ -7,8 +7,10 @@ and knowledge (scoped RAG) -> writer (final answer, in the user's language).
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, TypedDict
 
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph import END, START, StateGraph
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -23,12 +25,14 @@ from app.agents.collab import (
     tool_policy,
 )
 from app.agents.contracts import AgentProgress, AgentRequest, AgentResponse
+from app.agents.lc_tools import build_langchain_tool
 from app.core.auth import Principal
+from app.core.observability import span
 from app.core.roles import knowledge_scopes_for, workspace_for_role
 from app.llm.models import CompletionRequest, ModelGatewayError
 from app.llm.router import ModelRouter
 from app.memory.personal import get_user_memory, refresh_user_memory
-from app.memory.tools import plan_extra_calls, run_tool, tools_for
+from app.memory.tools import plan_extra_calls, tools_for
 from app.persistence.models import Message
 from app.rag.service import DocumentService
 from app.retail.tools import ToolDenied, ToolError
@@ -437,7 +441,9 @@ class DataAgent:
         results = []
         for call in message.parts.get("tool_calls", []):
             try:
-                data = run_tool(ctx.db, ctx.principal, call["name"], call.get("arguments", {}))
+                lc_tool = build_langchain_tool(ctx.db, ctx.principal, call["name"])
+                with span("tool.call", tool=call["name"]):
+                    data = lc_tool.invoke(call.get("arguments", {}))
                 results.append({"tool": call["name"], "ok": True, "data": data})
             except ToolDenied:
                 results.append(
@@ -646,6 +652,10 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
             if data["forgotten"]
             else "There was nothing to erase."
         )
+    if name == "convert_units":
+        return f"{data['value']} {data['from']} = {data['result']} {data['to']}"
+    if name == "current_time":
+        return f"Current time in {data['timezone']}: {data['iso']} ({data['weekday']})"
     if name == "web_search":
         if not data["results"]:
             return "Web search found nothing usable."
@@ -698,7 +708,47 @@ def _render_tool(name: str, data: dict, ar: bool) -> str:
 # ---- coordinator ----------------------------------------------------------------------------
 
 
+@dataclass
+class Run:
+    """Everything one chat turn shares between graph nodes (not checkpointed: it holds the DB
+    session). The graph state itself only carries small serializable control values."""
+
+    ctx: Context
+    role: str
+    task: str
+    progress: list[AgentProgress]
+    collab: Trace
+    plan: dict[str, Any] = field(default_factory=dict)
+    guard_out: dict[str, Any] = field(default_factory=dict)
+
+    def trace(self, agent: str, msg: str) -> None:
+        self.progress.append(AgentProgress(event_type="agent_step", message=msg, agent_id=agent))
+
+    def emit(self, event_type: str, agent: str, data: dict) -> None:
+        self.progress.append(
+            AgentProgress(event_type=event_type, message="", agent_id=agent, data=data)
+        )
+
+
+class PipelineState(TypedDict, total=False):
+    """LangGraph state: small, JSON-safe control values only."""
+
+    has_calls: bool
+    needs_knowledge: bool
+    round_no: int
+    approved: bool
+    draft: str
+    content: str
+
+
+def _run_of(config: RunnableConfig) -> Run:
+    return config["configurable"]["run"]
+
+
 class ChatPipeline:
+    """The five agents are wired as a LangGraph StateGraph. Agents still talk over the internal
+    A2A bus (their cards are served at /api/v1/a2a/agents); the graph owns the control flow."""
+
     def __init__(self, model_router: ModelRouter, documents: DocumentService) -> None:
         self.model_router = model_router
         self.bus = A2ABus()
@@ -710,9 +760,333 @@ class ChatPipeline:
             WriterAgent(model_router),
         ):
             self.bus.register(agent)  # type: ignore[arg-type]
+        self.graph = self._build_graph()
 
     def cards(self) -> list[AgentCard]:
         return self.bus.cards()
+
+    # ---- graph ------------------------------------------------------------------------------
+
+    def _build_graph(self):
+        g = StateGraph(PipelineState)
+        g.add_node("guard_input", self._node_guard_input)
+        g.add_node("analyze", self._node_analyze)
+        g.add_node("data", self._node_data)
+        g.add_node("knowledge", self._node_knowledge)
+        g.add_node("write_review", self._node_write_review)
+        g.add_node("guard_output", self._node_guard_output)
+        g.add_edge(START, "guard_input")
+        g.add_edge("guard_input", "analyze")
+        g.add_conditional_edges(
+            "analyze",
+            lambda s: "data" if s.get("has_calls") else self._after_data(s),
+            {"data": "data", "knowledge": "knowledge", "write_review": "write_review"},
+        )
+        g.add_conditional_edges(
+            "data", self._after_data, {"knowledge": "knowledge", "write_review": "write_review"}
+        )
+        g.add_edge("knowledge", "write_review")
+        g.add_conditional_edges(
+            "write_review",
+            lambda s: (
+                "write_review"
+                if not s.get("approved") and s["round_no"] < MAX_ROUNDS
+                else "guard_output"
+            ),
+            {"write_review": "write_review", "guard_output": "guard_output"},
+        )
+        g.add_edge("guard_output", END)
+        return g.compile()
+
+    @staticmethod
+    def _after_data(state: PipelineState) -> str:
+        return "knowledge" if state.get("needs_knowledge") else "write_review"
+
+    def _node_guard_input(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx = run.ctx
+        with span("agent.guard.input"):
+            guard_in = self.bus.send(
+                A2AMessage(
+                    "coordinator",
+                    "guard",
+                    "task",
+                    {"stage": "input", "text": ctx.request.prompt},
+                    run.task,
+                ),
+                ctx,
+            )
+        ctx.prompt = guard_in.parts["text"]
+        if guard_in.parts["secrets"]:
+            run.trace(
+                "guard",
+                "Removed sensitive data ("
+                + ", ".join(guard_in.parts["secrets"])
+                + ") from your message.",
+            )
+        else:
+            run.trace("guard", "Input checked: no secrets found.")
+        return {}
+
+    def _node_analyze(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx, role, collab = run.ctx, run.role, run.collab
+        with span("agent.analyzer"):
+            plan_msg = self.bus.send(
+                A2AMessage(
+                    "coordinator", "analyzer", "task", {"text": ctx.prompt, "role": role}, run.task
+                ),
+                ctx,
+            )
+        run.plan = plan_msg.parts
+        calls = plan_msg.parts["tool_calls"]
+        run.trace(
+            "analyzer",
+            f"Intent: {plan_msg.parts['intent']}; tools planned: {', '.join(c['name'] for c in calls) or 'none'}.",
+        )
+        collab.add(
+            1,
+            "analyst",
+            "tool_user" if calls else "responder",
+            "tool_request" if calls else "plan",
+            f"Plan: {', '.join(c['name'] for c in calls)}"
+            if calls
+            else f"Plan: no tools needed ({plan_msg.parts['intent']})",
+            {
+                "intent": plan_msg.parts["intent"],
+                "tool_calls": calls,
+                "needs_knowledge": bool(plan_msg.parts["needs_knowledge"]),
+            },
+            ctx.models.get("analyst"),
+        )
+        return {
+            "has_calls": bool(calls),
+            "needs_knowledge": bool(plan_msg.parts["needs_knowledge"]),
+            "round_no": 0,
+        }
+
+    def _node_data(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx, role, collab = run.ctx, run.role, run.collab
+        calls = run.plan["tool_calls"]
+        with span("agent.data", tools=[c["name"] for c in calls]):
+            data_msg = self.bus.send(
+                A2AMessage("coordinator", "data", "task", {"tool_calls": calls}, run.task),
+                ctx,
+            )
+        run.trace(
+            "data",
+            f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
+        )
+        outcomes = []
+        for result in ctx.tool_results:
+            outcome = {"tool": result.get("tool"), "ok": bool(result.get("ok"))}
+            outcome.update(tool_policy(result))
+            outcomes.append(outcome)
+            run.emit(
+                "tool_result",
+                "data",
+                scrub_object(
+                    {
+                        "tool": result.get("tool"),
+                        "ok": bool(result.get("ok")),
+                        "data": result.get("data") if result.get("ok") else None,
+                        "error": None if result.get("ok") else result.get("error"),
+                    }
+                ),
+            )
+        collab.add(
+            1,
+            "tool_user",
+            "responder",
+            "tool_result",
+            f"{len(outcomes)} tool(s) ran: "
+            + ", ".join(f"{o['tool']} {'ok' if o['ok'] else 'failed'}" for o in outcomes),
+            {"results": outcomes},
+        )
+        return {}
+
+    def _node_knowledge(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx, collab = run.ctx, run.collab
+        collab.add(
+            1,
+            "analyst",
+            "retriever",
+            "evidence_request",
+            "Search the knowledge base",
+            {"scopes": "caller role scopes only"},
+            ctx.models.get("analyst"),
+        )
+        with span("agent.knowledge"):
+            know = self.bus.send(
+                A2AMessage(
+                    "coordinator",
+                    "knowledge",
+                    "task",
+                    {"query": run.plan["search_query"]},
+                    run.task,
+                ),
+                ctx,
+            )
+        run.trace(
+            "knowledge", f"Searched knowledge: {len(know.parts['sources'])} relevant source(s)."
+        )
+        collab.add(
+            1,
+            "retriever",
+            "responder",
+            "evidence",
+            f"{len(know.parts['sources'])} relevant source(s)",
+            {"sources": know.parts["sources"], "supported": know.parts["supported"]},
+        )
+        if ctx.evidence:
+            run.emit(
+                "citations",
+                "knowledge",
+                {
+                    "citations": [
+                        scrub_object(
+                            {
+                                "title": c.title,
+                                "document_id": c.document_id,
+                                "chunk_index": c.chunk_index,
+                                "excerpt": c.excerpt[:300],
+                            }
+                        )
+                        for c in ctx.evidence
+                    ]
+                },
+            )
+        return {}
+
+    def _node_write_review(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx, collab = run.ctx, run.collab
+        round_no = state.get("round_no", 0) + 1
+        last = round_no == MAX_ROUNDS
+        evidence_text = " ".join(c.excerpt for c in ctx.evidence)
+        with span("agent.writer", round=round_no):
+            written = self.bus.send(
+                A2AMessage(
+                    "coordinator",
+                    "writer",
+                    "task",
+                    {"text": ctx.prompt, "safe_mode": last and bool(ctx.review_feedback)},
+                    run.task,
+                ),
+                ctx,
+            )
+        draft = written.parts["text"]
+        run.trace("writer", "Answer drafted." if round_no == 1 else "Answer revised.")
+        collab.add(
+            round_no,
+            "responder",
+            "reviewer",
+            "draft",
+            f"{'Draft' if round_no == 1 else 'Revised draft'} answer ({len(draft)} chars)",
+            {"text": draft[:1500]},
+            ctx.models.get("responder"),
+        )
+        with span("agent.reviewer", round=round_no):
+            verdict = review_draft(
+                draft,
+                prompt=ctx.prompt,
+                arabic=ctx.arabic,
+                tool_results=ctx.tool_results,
+                evidence_text=evidence_text,
+                from_model=ctx.draft_from_model,
+            )
+            # Model reviewer: only when a real model answers, and only able to add a send-back.
+            verdict = review_with_llm(
+                verdict,
+                lambda p: _llm(
+                    self.model_router, ctx, p, json_mode=True, tokens=300, role="reviewer"
+                ),
+                draft=draft,
+                prompt=ctx.prompt,
+                tool_results=ctx.tool_results,
+                evidence_text=evidence_text,
+                from_model=ctx.draft_from_model,
+            )
+        if verdict["verdict"] == "approve" or last:
+            approved = verdict["verdict"] == "approve"
+            collab.add(
+                round_no,
+                "reviewer",
+                "guard",
+                "approval",
+                "Approved" if approved else "Released the rule-based draft after review",
+                verdict,
+                ctx.models.get("reviewer"),
+            )
+            run.trace(
+                "reviewer", "Draft approved." if approved else "Draft reviewed and corrected."
+            )
+            return {"round_no": round_no, "approved": True, "draft": draft}
+        ctx.review_feedback = [f"{b['reason']} Fix: {b['fix']}" for b in verdict["send_backs"]]
+        collab.add(
+            round_no,
+            "reviewer",
+            "responder",
+            "revision_request",
+            f"Sent back ({verdict['reason_code']}): {verdict['reason']}",
+            verdict,
+            ctx.models.get("reviewer"),
+        )
+        return {"round_no": round_no, "approved": False, "draft": draft}
+
+    def _node_guard_output(self, state: PipelineState, config: RunnableConfig) -> PipelineState:
+        run = _run_of(config)
+        ctx, collab = run.ctx, run.collab
+        with span("agent.guard.output"):
+            out = self.bus.send(
+                A2AMessage(
+                    "coordinator",
+                    "guard",
+                    "task",
+                    {"stage": "output", "text": state.get("draft", "")},
+                    run.task,
+                ),
+                ctx,
+            )
+        run.guard_out = out.parts
+        content = out.parts["text"]
+        if out.parts["redacted"]:
+            run.trace("guard", "Output scan removed sensitive data from the answer.")
+        else:
+            run.trace("guard", "Output checked.")
+        if out.parts.get("leak_blocked"):
+            content = "I can't share that."
+        if ctx.input_findings:
+            note = (
+                "تنبيه: لا تشارك كلمات المرور أو بيانات البطاقات في الدردشة؛ تم حذفها من رسالتك.\n\n"
+                if ctx.arabic
+                else "Security note: please never share passwords, card numbers or keys in chat. I removed that from your message.\n\n"
+            )
+            content = note + content
+        if (
+            ctx.evidence
+            and not content.rstrip().endswith("Sources:")
+            and "Source" not in content
+            and "المصدر" not in content
+        ):
+            titles = ", ".join(dict.fromkeys(c.title for c in ctx.evidence))
+            content += f"\n\nSources: {titles}"
+        collab.add(
+            collab.handoffs[-1]["round"],
+            "guard",
+            "user",
+            "final",
+            "Final answer released",
+            {
+                "redacted": bool(out.parts["redacted"]),
+                "leak_blocked": bool(out.parts.get("leak_blocked")),
+            },
+        )
+        return {"content": content}
+
+    # ---- entry point ------------------------------------------------------------------------
 
     def execute(self, db: Session, request: AgentRequest) -> AgentResponse:
         role = request.role or (
@@ -734,265 +1108,27 @@ class ChatPipeline:
             db, principal, request, request.prompt, history, bool(ARABIC_RE.search(request.prompt))
         )
         ctx.user_memory = get_user_memory(db, principal.user_id)
-        progress: list[AgentProgress] = []
-        task = request.run_id
-
-        def trace(agent, msg):
-            progress.append(AgentProgress(event_type="agent_step", message=msg, agent_id=agent))
-
-        def emit(event_type, agent, data):
-            progress.append(
-                AgentProgress(event_type=event_type, message="", agent_id=agent, data=data)
+        run = Run(ctx, role, request.run_id, [], Trace())
+        with span("chat.pipeline", role=role, run_id=request.run_id):
+            final = self.graph.invoke(
+                {},
+                config={
+                    "configurable": {"run": run},
+                    "run_name": "nexus-chat-pipeline",
+                    "tags": ["nexus", f"role:{role}"],
+                    "recursion_limit": 25,
+                },
             )
-
-        guard_in = self.bus.send(
-            A2AMessage(
-                "coordinator", "guard", "task", {"stage": "input", "text": request.prompt}, task
-            ),
-            ctx,
-        )
-        ctx.prompt = guard_in.parts["text"]
-        if guard_in.parts["secrets"]:
-            trace(
-                "guard",
-                "Removed sensitive data ("
-                + ", ".join(guard_in.parts["secrets"])
-                + ") from your message.",
-            )
-        else:
-            trace("guard", "Input checked: no secrets found.")
-
-        collab = Trace()
-        plan_msg = self.bus.send(
-            A2AMessage("coordinator", "analyzer", "task", {"text": ctx.prompt, "role": role}, task),
-            ctx,
-        )
-        calls = plan_msg.parts["tool_calls"]
-        trace(
-            "analyzer",
-            f"Intent: {plan_msg.parts['intent']}; tools planned: {', '.join(c['name'] for c in calls) or 'none'}.",
-        )
-        collab.add(
-            1,
-            "analyst",
-            "tool_user" if calls else "responder",
-            "tool_request" if calls else "plan",
-            f"Plan: {', '.join(c['name'] for c in calls)}"
-            if calls
-            else f"Plan: no tools needed ({plan_msg.parts['intent']})",
-            {
-                "intent": plan_msg.parts["intent"],
-                "tool_calls": calls,
-                "needs_knowledge": bool(plan_msg.parts["needs_knowledge"]),
-            },
-            ctx.models.get("analyst"),
-        )
-        if calls:
-            data_msg = self.bus.send(
-                A2AMessage("coordinator", "data", "task", {"tool_calls": calls}, task),
-                ctx,
-            )
-            trace(
-                "data",
-                f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
-            )
-            outcomes = []
-            for result in ctx.tool_results:
-                outcome = {"tool": result.get("tool"), "ok": bool(result.get("ok"))}
-                outcome.update(tool_policy(result))
-                outcomes.append(outcome)
-                emit(
-                    "tool_result",
-                    "data",
-                    scrub_object(
-                        {
-                            "tool": result.get("tool"),
-                            "ok": bool(result.get("ok")),
-                            "data": result.get("data") if result.get("ok") else None,
-                            "error": None if result.get("ok") else result.get("error"),
-                        }
-                    ),
-                )
-            collab.add(
-                1,
-                "tool_user",
-                "responder",
-                "tool_result",
-                f"{len(outcomes)} tool(s) ran: "
-                + ", ".join(f"{o['tool']} {'ok' if o['ok'] else 'failed'}" for o in outcomes),
-                {"results": outcomes},
-            )
-        if plan_msg.parts["needs_knowledge"]:
-            collab.add(
-                1,
-                "analyst",
-                "retriever",
-                "evidence_request",
-                "Search the knowledge base",
-                {"scopes": "caller role scopes only"},
-                ctx.models.get("analyst"),
-            )
-            know = self.bus.send(
-                A2AMessage(
-                    "coordinator",
-                    "knowledge",
-                    "task",
-                    {"query": plan_msg.parts["search_query"]},
-                    task,
-                ),
-                ctx,
-            )
-            trace(
-                "knowledge", f"Searched knowledge: {len(know.parts['sources'])} relevant source(s)."
-            )
-            collab.add(
-                1,
-                "retriever",
-                "responder",
-                "evidence",
-                f"{len(know.parts['sources'])} relevant source(s)",
-                {"sources": know.parts["sources"], "supported": know.parts["supported"]},
-            )
-            if ctx.evidence:
-                emit(
-                    "citations",
-                    "knowledge",
-                    {
-                        "citations": [
-                            scrub_object(
-                                {
-                                    "title": c.title,
-                                    "document_id": c.document_id,
-                                    "chunk_index": c.chunk_index,
-                                    "excerpt": c.excerpt[:300],
-                                }
-                            )
-                            for c in ctx.evidence
-                        ]
-                    },
-                )
-        evidence_text = " ".join(c.excerpt for c in ctx.evidence)
-        approved = False
-        draft = ""
-        for round_no in range(1, MAX_ROUNDS + 1):
-            last = round_no == MAX_ROUNDS
-            written = self.bus.send(
-                A2AMessage(
-                    "coordinator",
-                    "writer",
-                    "task",
-                    {"text": ctx.prompt, "safe_mode": last and bool(ctx.review_feedback)},
-                    task,
-                ),
-                ctx,
-            )
-            draft = written.parts["text"]
-            trace("writer", "Answer drafted." if round_no == 1 else "Answer revised.")
-            collab.add(
-                round_no,
-                "responder",
-                "reviewer",
-                "draft",
-                f"{'Draft' if round_no == 1 else 'Revised draft'} answer ({len(draft)} chars)",
-                {"text": draft[:1500]},
-                ctx.models.get("responder"),
-            )
-            verdict = review_draft(
-                draft,
-                prompt=ctx.prompt,
-                arabic=ctx.arabic,
-                tool_results=ctx.tool_results,
-                evidence_text=evidence_text,
-                from_model=ctx.draft_from_model,
-            )
-            # Model reviewer: only when a real model answers, and only able to add a send-back.
-            verdict = review_with_llm(
-                verdict,
-                lambda p: _llm(
-                    self.model_router, ctx, p, json_mode=True, tokens=300, role="reviewer"
-                ),
-                draft=draft,
-                prompt=ctx.prompt,
-                tool_results=ctx.tool_results,
-                evidence_text=evidence_text,
-                from_model=ctx.draft_from_model,
-            )
-            if verdict["verdict"] == "approve" or last:
-                approved = verdict["verdict"] == "approve"
-                collab.add(
-                    round_no,
-                    "reviewer",
-                    "guard",
-                    "approval",
-                    "Approved" if approved else "Released the rule-based draft after review",
-                    verdict,
-                    ctx.models.get("reviewer"),
-                )
-                break
-            ctx.review_feedback = [f"{b['reason']} Fix: {b['fix']}" for b in verdict["send_backs"]]
-            collab.add(
-                round_no,
-                "reviewer",
-                "responder",
-                "revision_request",
-                f"Sent back ({verdict['reason_code']}): {verdict['reason']}",
-                verdict,
-                ctx.models.get("reviewer"),
-            )
-        trace("reviewer", "Draft approved." if approved else "Draft reviewed and corrected.")
-        out = self.bus.send(
-            A2AMessage(
-                "coordinator",
-                "guard",
-                "task",
-                {"stage": "output", "text": draft},
-                task,
-            ),
-            ctx,
-        )
-        content = out.parts["text"]
-        if out.parts["redacted"]:
-            trace("guard", "Output scan removed sensitive data from the answer.")
-        else:
-            trace("guard", "Output checked.")
-        if out.parts.get("leak_blocked"):
-            content = "I can't share that."
-        if ctx.input_findings:
-            note = (
-                "تنبيه: لا تشارك كلمات المرور أو بيانات البطاقات في الدردشة؛ تم حذفها من رسالتك.\n\n"
-                if ctx.arabic
-                else "Security note: please never share passwords, card numbers or keys in chat. I removed that from your message.\n\n"
-            )
-            content = note + content
-        if (
-            ctx.evidence
-            and not content.rstrip().endswith("Sources:")
-            and "Source" not in content
-            and "المصدر" not in content
-        ):
-            titles = ", ".join(dict.fromkeys(c.title for c in ctx.evidence))
-            content += f"\n\nSources: {titles}"
         refresh_user_memory(db, principal.user_id)
-        collab.add(
-            collab.handoffs[-1]["round"],
-            "guard",
-            "user",
-            "final",
-            "Final answer released",
-            {
-                "redacted": bool(out.parts["redacted"]),
-                "leak_blocked": bool(out.parts.get("leak_blocked")),
-            },
-        )
-        progress.extend(collab.progress)
+        run.progress.extend(run.collab.progress)
         return AgentResponse(
             agent_id="pipeline",
-            content=content or "I couldn't produce an answer.",
+            content=final.get("content") or "I couldn't produce an answer.",
             summary="Multi-agent pipeline completed.",
             iterations=1,
             input_tokens=ctx.input_tokens,
             output_tokens=ctx.output_tokens,
-            progress=progress,
+            progress=run.progress,
             limitations=[]
             if ctx.llm_used
             else ["No live language model was available; a rule-based answer was used."],

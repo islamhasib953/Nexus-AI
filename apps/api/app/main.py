@@ -35,6 +35,7 @@ from app.core.middleware import (
     attach_request_state,
     request_id_from_request,
 )
+from app.core.observability import configure_observability
 from app.features.router import router as features_router
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
@@ -95,6 +96,9 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
     if recovered:
         logging.getLogger("nexus_ai").warning("runs_recovered", extra={"count": recovered})
     logging.getLogger("nexus_ai").info("application_started")
+    from app.tools.mcp_client import get_mcp_client
+
+    logging.getLogger("nexus_ai").info("MCP tools: %s mode", get_mcp_client().mode)
     try:
         yield
     finally:
@@ -106,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     application = FastAPI(title="Nexus-AI API", version=settings.app_version, lifespan=lifespan)
     application.state.settings = settings
+    application.state.telemetry = configure_observability(settings, application)
     if settings.identity_provider == "oidc":
         application.state.authenticator = OIDCAuthenticator(
             settings.identity_issuer_url,

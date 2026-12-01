@@ -52,6 +52,23 @@ class Settings(BaseSettings):
     # "qdrant" (default) or "db" (embedding_json cosine; only when set explicitly)
     rag_backend: Literal["qdrant", "db"] = "qdrant"
     mcp_remote_url: str = ""
+    # Our MCP server (app/mcp_server, streamable HTTP). Empty = the same server in-process,
+    # still spoken to over the MCP protocol.
+    mcp_server_url: str = ""
+    mcp_timeout_seconds: float = Field(default=15.0, gt=0, le=120)
+    # "auto": the MCP search tool when MCP_SERVER_URL is set (Wikipedia if it is unreachable);
+    # "mcp": MCP only; "wikipedia": the built-in restricted search.
+    web_search_provider: Literal["auto", "mcp", "wikipedia"] = "auto"
+    # Telemetry is on by default. Logfire and LangSmith (free tiers) need a key to send anything;
+    # without one the app logs that and keeps running.
+    logfire_token: str = ""
+    logfire_environment: str = "development"
+    langsmith_tracing: bool = True
+    langsmith_api_key: str = ""
+    # True (default): traces keep structure and timing but inputs/outputs are hidden.
+    langsmith_hide_payloads: bool = True
+    langsmith_project: str = "nexus-ai"
+    langsmith_endpoint: str = "https://api.smith.langchain.com"
     tool_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
     # HTTP abuse controls (app/core/http_limits.py, app/core/idempotency.py). Per process.
     http_rate_limit_enabled: bool = True
@@ -136,6 +153,11 @@ class Settings(BaseSettings):
                 raise ValueError("Hash embeddings are not allowed in production.")
             if self.rag_backend == "qdrant" and not (self.qdrant_url or self.qdrant_path):
                 raise ValueError("Set QDRANT_URL (or QDRANT_PATH) for retrieval in production.")
+        if self.embedding_provider.lower() in {"gemini", "google", "openai", "cohere", "voyage"}:
+            raise ValueError(
+                f"EMBEDDING_PROVIDER={self.embedding_provider} is a paid or credit-based API and "
+                "is not supported. Use EMBEDDING_PROVIDER=fastembed (free, local, no key)."
+            )
         if self.embedding_provider not in {"hash", "fastembed"} and not self.embedding_base_url:
             raise ValueError("A base URL is required for the configured embedding provider.")
         return self

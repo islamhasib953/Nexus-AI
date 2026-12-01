@@ -1,6 +1,6 @@
 # Running Nexus-AI on localhost
 
-Ports: web 5173, API 8000, Postgres 5432 (compose), Qdrant 6333 (compose), Redis 6379 (compose, unused by the API).
+Ports: web 5173, API 8000, Postgres 5432 (compose), Qdrant 6333 (compose), MCP tool server 8765 (compose, internal).
 Demo password for every seeded account: `Nexus#Demo2026` (demo only, change it for anything real).
 
 | Role | Login |
@@ -43,7 +43,7 @@ and `QDRANT_URL=http://localhost:6333`.
 
 ```bash
 cp .env.example .env
-docker compose up --build            # api, web, postgres, qdrant, redis
+docker compose up --build            # api, web, postgres, qdrant, mcp
 ```
 
 The api container runs `alembic upgrade head`, `scripts/seed_demo.py`, then uvicorn. Open http://localhost:5173.

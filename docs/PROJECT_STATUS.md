@@ -31,7 +31,7 @@ Known guard limits: the injection check is a phrase list, so novel wording can p
 - **PostgreSQL**: never run. Only SQLite was used. Alembic migrations were not verified on Postgres.
 - **Docker / Compose**: never built or started in this workspace.
 - Real LLM providers and real multilingual embeddings (tests use the mock model and hash embeddings; fastembed downloads are not exercised).
-- Qdrant, Redis, AWS (ECR, EC2, RDS, SSM, CloudWatch), TLS, production OIDC identity provider.
+- Qdrant, AWS (ECR, EC2, RDS, SSM, CloudWatch), TLS, production OIDC identity provider.
 - Load behavior beyond a small local smoke script.
 - Browser end-to-end tests of the web UI.
 
