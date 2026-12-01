@@ -14,11 +14,11 @@ from app.a2a.contracts import (
     AgentSkill,
     TaskState,
 )
-from app.agents.contracts import AgentRequest
+from app.agents.contracts import AgentRequest, AgentResponse
 from app.agents.orchestrator import Orchestrator
 from app.core.auth import Principal
 from app.persistence.database import Base
-from app.persistence.models import datetime, utcnow
+from app.persistence.models import Conversation, Message, datetime, utcnow
 
 
 class A2ATaskModel(Base):
@@ -42,11 +42,32 @@ class A2ATaskModel(Base):
 
 
 MAX_A2A_PROMPT = 10000
+_CONTEXT_NS = uuid.UUID("6f1c1d0e-5a0b-4c55-9d53-4e6b2f0a7a11")
+
+
+def conversation_id_for(organization_id: str, user_id: str, context_id: str) -> str:
+    """Stable conversation id for one (org, user, A2A context). Scoped per user, so two users
+    who send the same context_id never share history."""
+    return str(uuid.uuid5(_CONTEXT_NS, f"{organization_id}:{user_id}:{context_id}"))
+
+
+def answer_trace(response: AgentResponse, agent_id: str) -> dict[str, Any]:
+    """Which source answered, step by step, with the A2A hop as the first step."""
+    steps: list[str] = [f"a2a:{agent_id}"]
+    answered_by = "model"
+    for event in response.progress:
+        if event.event_type == "answer_sources" and event.data:
+            answered_by = event.data.get("answered_by", answered_by)
+            steps.extend(event.data.get("steps", []))
+    return {"answered_by": answered_by, "steps": steps}
 
 
 class A2AServer:
-    def __init__(self, orchestrator: Orchestrator, base_url: str = "") -> None:
+    def __init__(
+        self, orchestrator: Orchestrator, base_url: str = "", pipeline: Any | None = None
+    ) -> None:
         self.orchestrator = orchestrator
+        self.pipeline = pipeline
         self.base_url = base_url.rstrip("/")
 
     def _known_agent(self, agent_id: str) -> bool:
@@ -139,18 +160,49 @@ class A2AServer:
         db.add(task_model)
         db.flush()
 
+        # The orchestrator entry point runs the chat pipeline (memory first, then RAG, then
+        # tools) on a conversation owned by this user, so history and long-term memory apply.
+        use_pipeline = self.pipeline is not None and agent_id == "orchestrator"
+        conversation_id = context_id
+        if use_pipeline:
+            conversation_id = conversation_id_for(
+                principal.organization_id, principal.user_id, context_id
+            )
+            if db.get(Conversation, conversation_id) is None:
+                db.add(
+                    Conversation(
+                        id=conversation_id,
+                        organization_id=principal.organization_id,
+                        owner_id=principal.user_id,
+                        workspace=principal.workspace,
+                        title="A2A conversation",
+                    )
+                )
+                db.flush()
+
         agent_req = AgentRequest(
             prompt=prompt,
             organization_id=principal.organization_id,
             user_id=principal.user_id,
             workspace=principal.workspace,
-            conversation_id=context_id,
+            conversation_id=conversation_id,
             run_id=task_id,
             role=principal.role,
         )
 
         try:
-            agent_resp = self.orchestrator.execute(db, agent_req)
+            runner = self.pipeline if use_pipeline else self.orchestrator
+            agent_resp = runner.execute(db, agent_req)
+            trace = answer_trace(agent_resp, agent_id)
+            if use_pipeline:
+                db.add(Message(conversation_id=conversation_id, role="user", content=prompt))
+                db.add(
+                    Message(
+                        conversation_id=conversation_id,
+                        role="assistant",
+                        content=agent_resp.content,
+                    )
+                )
             task_model.state = TaskState.COMPLETED.value
             task_model.status_message = agent_resp.summary
 
@@ -162,11 +214,19 @@ class A2AServer:
                     "input_tokens": agent_resp.input_tokens,
                     "output_tokens": agent_resp.output_tokens,
                     "limitations": agent_resp.limitations,
+                    "answer_trace": trace,
                 },
             }
             task_model.output_messages_json = json.dumps([out_msg])
 
-            artifacts = []
+            artifacts = [
+                {
+                    "id": str(uuid.uuid4()),
+                    "name": "answer_trace",
+                    "mime_type": "application/json",
+                    "parts": [{"mode": "text", "content": json.dumps(trace)}],
+                }
+            ]
             if agent_resp.data_sources:
                 artifacts.append(
                     {

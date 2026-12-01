@@ -41,6 +41,11 @@ def get_a2a_server(request: Request) -> A2AServer:
     if not hasattr(request.app.state, "a2a_server"):
         request.app.state.a2a_server = A2AServer(
             orchestrator=request.app.state.orchestrator,
+            pipeline=(
+                None
+                if request.app.state.settings.chat_engine == "legacy"
+                else request.app.state.pipeline
+            ),
         )
     return request.app.state.a2a_server
 
