@@ -6,6 +6,7 @@ import Desk from "./features/Desk";
 import ApprovalsPanel from "./components/ApprovalsPanel";
 import AuthScreen from "./components/AuthScreen";
 import Chat from "./components/Chat";
+import MemoryPanel from "./components/MemoryPanel";
 import Sidebar, { Page } from "./components/Sidebar";
 import { Key, LangProvider, useI18n } from "./lib/i18n";
 import { Welcome } from "./components/Chat";
@@ -66,7 +67,7 @@ function Shell() {
           <button className="btn btn--ghost" aria-label={t("app.menu")} aria-expanded={navOpen} aria-controls="sidebar" onClick={() => setNavOpen((v) => !v)}>☰</button>
           <strong>Nexus Retail</strong>
         </div>
-        {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : page === "desk" ? <Desk account={account} /> : page === "approvals" && account.workspace === "internal" ? <ApprovalsPanel staff /> : active ? (
+        {page === "admin" && account.role === "admin" ? <Admin selfId={account.user_id} /> : page === "desk" ? <Desk account={account} /> : page === "memory" ? <MemoryPanel /> : page === "approvals" && account.workspace === "internal" ? <ApprovalsPanel staff /> : active ? (
           <Chat account={account} conversation={active} onChanged={refreshList} onReload={() => open(active.id)} key={active.id} />
         ) : (
           <div className="empty empty--page"><Welcome account={account} /><button className="btn btn--primary" onClick={newChat}>{t("app.startChat")}</button>{error && <p className="alert" role="alert">{t(error)}</p>}</div>

@@ -299,3 +299,6 @@ input[type=checkbox],input[type=radio]{min-height:0}
   .table--rows td:first-child{flex:1 1 100%}
   .table--rows tr:last-child{border-bottom:0}
 }
+
+.memory{padding:24px;max-width:720px}.memory__list{list-style:none;padding:0;margin:16px 0;display:flex;flex-direction:column;gap:8px}
+.memory__item{display:flex;justify-content:space-between;gap:12px;align-items:center}.memory__item small{color:var(--muted);display:block}

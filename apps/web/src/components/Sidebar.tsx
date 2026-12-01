@@ -5,7 +5,7 @@ import { useI18n } from "../lib/i18n";
 import { roleProfile } from "../lib/roles";
 import NotificationsBell from "./NotificationsBell";
 
-export type Page = "chat" | "admin" | "approvals" | "desk";
+export type Page = "chat" | "admin" | "approvals" | "desk" | "memory";
 
 export default function Sidebar({ account, items, loading = false, activeId, page, onPage, onSelect, onNew, onRename, onDelete, onSignOut, onPin }: {
   account: Account; items: Conversation[]; loading?: boolean; activeId: string; page: Page; onPage: (p: Page) => void;
@@ -26,6 +26,7 @@ export default function Sidebar({ account, items, loading = false, activeId, pag
       <nav className="side__nav" aria-label="Workspace">
         <button aria-current={page === "chat" ? "page" : undefined} className={page === "chat" ? "nav nav--on" : "nav"} onClick={() => onPage("chat")}>{t("nav.chat")}</button>
         <button aria-current={page === "desk" ? "page" : undefined} className={page === "desk" ? "nav nav--on" : "nav"} onClick={() => onPage("desk")}>{t(account.workspace === "internal" ? "nav.queues" : "nav.desk")}</button>
+        <button aria-current={page === "memory" ? "page" : undefined} className={page === "memory" ? "nav nav--on" : "nav"} onClick={() => onPage("memory")}>{t("nav.memory")}</button>
       </nav>
       {(account.role === "admin" || account.workspace === "internal") && (
         <nav className="side__nav" aria-label="Staff sections">

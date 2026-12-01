@@ -192,3 +192,8 @@ export type AppNotification = { key: string; kind: "approval_needed" | "approval
 export type NotificationsDoc = { unread: number; action_needed: number; items: AppNotification[] };
 export const getNotifications = () => request<NotificationsDoc>("/api/v1/notifications");
 export const markNotificationsRead = (body: { keys?: string[]; all?: boolean }) => request<{ marked: number }>("/api/v1/notifications/read", json("POST", body));
+
+export type MemoryItem = { id: string; text: string; kind: string; source_type: string; source_ref: string | null; updated_at: string | null };
+export const listMemoryItems = () => request<{ items: MemoryItem[] }>("/api/v1/memory/items");
+export const deleteMemoryItem = (id: string) => request<void>(`/api/v1/memory/items/${id}`, { method: "DELETE" });
+export const clearMemoryItems = () => request<void>("/api/v1/memory/items", { method: "DELETE" });
