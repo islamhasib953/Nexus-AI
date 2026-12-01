@@ -10,9 +10,21 @@ and stateless. Two ways to reach the server, both over the MCP protocol:
 import asyncio
 import json
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import ContextVar
 from typing import Any
 
 from app.core.config import get_settings
+
+# Successful MCP calls of the current request, so the pipeline can trace "mcp" as the source.
+_CALLS: ContextVar[list[dict[str, str]] | None] = ContextVar("mcp_calls", default=None)
+
+
+def start_recording() -> None:
+    _CALLS.set([])
+
+
+def recorded_calls() -> list[dict[str, str]]:
+    return list(_CALLS.get() or [])
 
 
 class MCPUnavailable(RuntimeError):
@@ -100,7 +112,11 @@ class MCPToolClient:
             raise
         except Exception as error:
             raise MCPUnavailable("MCP server did not answer.") from error
-        return _unpack(result)
+        unpacked = _unpack(result)
+        calls = _CALLS.get()
+        if calls is not None:
+            calls.append({"tool": name, "transport": self.mode})
+        return unpacked
 
 
 def get_mcp_client() -> MCPToolClient:

@@ -37,6 +37,7 @@ from app.memory.tools import plan_extra_calls, tools_for
 from app.rag.service import DocumentService
 from app.retail.tools import ToolDenied, ToolError
 from app.security.guard import redact, scan, scrub_object
+from app.tools import mcp_client
 
 ORDER_RE = re.compile(r"\bNX-?\s?(\d{4,6})\b", re.I)
 EMAIL_RE = re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")
@@ -46,6 +47,7 @@ TOOL_SOURCE = {
     "web_search": "external_search",
     "convert_units": "calculator",
     "current_time": "calculator",
+    "calculate": "calculator",
 }
 
 
@@ -833,6 +835,8 @@ class ChatPipeline:
         kinds = [x["source"] for x in ctx.sources]
         if ctx.memory_direct:
             answered = "memory"
+        elif "mcp" in kinds:
+            answered = "mcp"
         elif any(k in ("external_search",) for k in kinds):
             answered = "external_search"
         elif any(k in ("calculator", "database") for k in kinds):
@@ -959,6 +963,7 @@ class ChatPipeline:
         run = _run_of(config)
         ctx, role, collab = run.ctx, run.role, run.collab
         calls = run.plan["tool_calls"]
+        mcp_client.start_recording()
         with span("agent.data", tools=[c["name"] for c in calls]):
             data_msg = self.bus.send(
                 A2AMessage("coordinator", "data", "task", {"tool_calls": calls}, run.task),
@@ -968,8 +973,13 @@ class ChatPipeline:
             "data",
             f"Ran {len(data_msg.parts['tools_run'])} database tool(s) with {role} permissions.",
         )
+        via_mcp = {c["tool"]: c["transport"] for c in mcp_client.recorded_calls()}
         for name in data_msg.parts["tools_run"]:
-            self._source(run, "tools", TOOL_SOURCE.get(str(name), "database"), {"tool": name})
+            if str(name) in via_mcp:
+                detail = {"tool": name, "transport": via_mcp[str(name)]}
+                self._source(run, "tools", "mcp", detail)
+            else:
+                self._source(run, "tools", TOOL_SOURCE.get(str(name), "database"), {"tool": name})
         outcomes = []
         for result in ctx.tool_results:
             outcome = {"tool": result.get("tool"), "ok": bool(result.get("ok"))}

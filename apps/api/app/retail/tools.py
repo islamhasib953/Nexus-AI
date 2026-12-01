@@ -411,18 +411,31 @@ def calculate(db, principal, args):
     a, op, b = float(match.group(1)), match.group(2), float(match.group(3))
     if max(abs(a), abs(b)) > 1e12:
         raise ToolError("Numbers are too large.")
+    if op in "/÷" and b == 0:
+        raise ToolError("Division by zero is not allowed.")
+    from app.memory.tools import _mcp_or_local
+
+    mcp_op = {"x": "*", "×": "*", "÷": "/"}.get(op, op)
+    expression = f"{match.group(1)} {mcp_op} {match.group(3)}"
+    try:
+        out = _mcp_or_local("calculate", {"expression": expression}, lambda: _local_calc(a, op, b))
+        value = out["result"]
+    except (ValueError, KeyError):
+        value = _local_calc(a, op, b)["result"]
+    return {
+        "expression": args["expression"],
+        "result": int(value) if float(value).is_integer() else round(value, 6),
+    }
+
+
+def _local_calc(a: float, op: str, b: float) -> dict:
     if op in "/÷":
-        if b == 0:
-            raise ToolError("Division by zero is not allowed.")
         value = a / b
     elif op in "*x×":
         value = a * b
     else:
         value = a + b if op == "+" else a - b
-    return {
-        "expression": args["expression"],
-        "result": int(value) if float(value).is_integer() else round(value, 6),
-    }
+    return {"result": value}
 
 
 TOOLS: dict[str, RetailTool] = {
