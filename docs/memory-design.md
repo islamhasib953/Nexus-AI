@@ -71,3 +71,16 @@ are checked against it.
   than a model summary. A model summary hook can be added later.
 - Default embeddings in tests are hash-based; production uses the multilingual FastEmbed model.
 - Extraction rules cover common phrases only; no model-based extraction yet.
+
+## Round 3 additions (A2A, MCP, model memory)
+
+- A2A `tasks/send` (agent `orchestrator`) now runs the chat pipeline on a per-user conversation derived
+  from `context_id` (uuid5 of org, user, context), so history, the rolling summary and long-term memory
+  apply. The reply carries `answer_trace` (metadata and artifact), first step `a2a:<agent_id>`.
+- MCP is a traced source: tool steps that ran on the MCP server show as `tools:mcp` with the transport
+  (`in-process` or `http`). Calculations go through the MCP `calculate` tool and fall back to local code.
+- Model-based memory (`app/memory/model_memory.py`): Mem0-style ADD/UPDATE/DELETE from the model,
+  validated (known ids, user asked to forget for DELETE, secrets dropped), rule-based fallback on any
+  failure or when no real model is available. Skipped for questions and impersonal messages.
+  The model summary of older turns has the same fallback to the extractive summary.
+- Web: Memory page lists, deletes one, deletes all (EN and AR).

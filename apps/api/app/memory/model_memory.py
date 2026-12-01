@@ -26,6 +26,11 @@ MAX_OPS = 5
 FORGET_RE = re.compile(
     r"\b(forget|delete|remove|stop remembering)\b|انسى|امسح|شيل|احذف|متفتكرش", re.I
 )
+SELF_RE = re.compile(
+    r"\b(i|i'm|i am|my|me|mine|remember|prefer)\b|انا|أنا|اني|إني|اسمي|عندي|بحب|بفضل|"
+    r"احب|أحب|فكر|افتكر",
+    re.I,
+)
 _JSON = re.compile(r"\{.*\}", re.S)
 
 EXTRACT_PROMPT = (
@@ -42,6 +47,14 @@ SUMMARY_PROMPT = (
     "decisions and open questions. No secrets. Same language as the conversation.\n\n"
     "Earlier summary:\n{previous}\n\nNew turns:\n{turns}"
 )
+
+
+def worth_a_model_call(message: str) -> bool:
+    """Skip the model for questions and impersonal messages: saves a call on most turns."""
+    text = message.strip()
+    if len(text) < 8 or "?" in text or "؟" in text:
+        return False
+    return bool(SELF_RE.search(text) or FORGET_RE.search(text))
 
 
 def parse_ops(raw: str | None, known_ids: set[str], message: str) -> list[dict] | None:
@@ -83,7 +96,7 @@ def learn(
     db: Session, user_id: str, message: str, embedder, complete: Completer | None
 ) -> tuple[list[dict], str]:
     """Returns (actions, via) where via is 'model' or 'rules'."""
-    if complete is not None and message.strip():
+    if complete is not None and worth_a_model_call(message):
         existing = memory_items.live_items(db, user_id)
         listing = "\n".join(f"{i.id}: {i.text}" for i in existing[:40]) or "(none)"
         try:

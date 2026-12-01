@@ -104,3 +104,18 @@ def test_model_summary_and_fallback():
         turns, "", lambda p, t: "key sk-abcdefghijklmnopqrstuvwxyz123456 ok"
     )
     assert "sk-abcdefghijklmnopqrstuvwxyz123456" not in text
+
+
+def test_model_is_skipped_for_questions_and_impersonal_text(tmp_path):
+    db, emb = session(tmp_path), Emb()
+    calls = []
+
+    def spy(prompt, tokens):
+        calls.append(prompt)
+        return None
+
+    for msg in ("what is my name?", "Where is order NX-10042", "ok", "ما هو اسمي؟"):
+        model_memory.learn(db, "u1", msg, emb, spy)
+    assert calls == []
+    model_memory.learn(db, "u1", "I live in Cairo", emb, spy)
+    assert len(calls) == 1
