@@ -31,7 +31,7 @@ from app.core.roles import knowledge_scopes_for, workspace_for_role
 from app.llm.models import CompletionRequest, ModelGatewayError
 from app.llm.router import ModelRouter
 from app.memory import context as memory_context
-from app.memory import items as memory_items
+from app.memory import model_memory
 from app.memory.personal import get_user_memory, refresh_user_memory
 from app.memory.tools import plan_extra_calls, tools_for
 from app.rag.service import DocumentService
@@ -74,6 +74,7 @@ class Context:
     draft_from_model: bool = False
     input_tokens: int = 0
     output_tokens: int = 0
+    summary_via: str = ""
 
 
 # ---- helpers --------------------------------------------------------------------------------
@@ -1199,6 +1200,25 @@ class ChatPipeline:
             request.user_id, request.organization_id, role, workspace_for_role(role)
         )
         embedder = self.documents.embedder
+        ctx = Context(
+            db,
+            principal,
+            request,
+            request.prompt,
+            [],
+            bool(ARABIC_RE.search(request.prompt)),
+        )
+
+        def complete(prompt: str, tokens: int) -> str | None:
+            return _llm(
+                self.model_router, ctx, prompt, json_mode=False, tokens=tokens, role="memory"
+            )
+
+        def summarizer(turns, previous):
+            text, via = model_memory.summarize(turns, previous, complete)
+            ctx.summary_via = via
+            return text
+
         mem = memory_context.assemble(
             db,
             conversation_id=request.conversation_id,
@@ -1206,15 +1226,9 @@ class ChatPipeline:
             user_id=principal.user_id,
             prompt=request.prompt,
             embedder=embedder,
+            summarizer=summarizer,
         )
-        ctx = Context(
-            db,
-            principal,
-            request,
-            request.prompt,
-            mem.history,
-            bool(ARABIC_RE.search(request.prompt)),
-        )
+        ctx.history = mem.history
         ctx.memory = mem
         ctx.summary = mem.summary
         ctx.memory_direct = mem.direct
@@ -1232,9 +1246,9 @@ class ChatPipeline:
                     "recursion_limit": 25,
                 },
             )
-        learned = memory_items.learn_from_message(db, principal.user_id, ctx.prompt, embedder, None)
+        learned, via = model_memory.learn(db, principal.user_id, ctx.prompt, embedder, complete)
         if learned:
-            run.emit("memory_update", "memory", {"changes": learned})
+            run.emit("memory_update", "memory", {"changes": learned, "via": via})
         refresh_user_memory(db, principal.user_id)
         run.emit("answer_sources", "coordinator", self._answered_by(ctx))
         run.progress.extend(run.collab.progress)

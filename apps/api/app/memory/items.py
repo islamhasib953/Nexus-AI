@@ -206,6 +206,20 @@ def forget_by_source(db: Session, user_id: str, source_ref: str) -> int:
     return n
 
 
+def update_item(db: Session, user_id: str, item_id: str, text: str, embedder) -> MemoryItem | None:
+    """Replace the text of one of this user's live items (model-proposed UPDATE)."""
+    text = redact(" ".join(text.split()))[:MAX_ITEM_CHARS]
+    for item in live_items(db, user_id):
+        if item.id == item_id:
+            item.text = text
+            item.embedding_json = json.dumps(embedder.embed(text))
+            item.embedder = embedder.model_id
+            item.updated_at = _now()
+            db.flush()
+            return item
+    return None
+
+
 def forget_item(db: Session, user_id: str, item_id: str) -> bool:
     for item in live_items(db, user_id):
         if item.id == item_id:

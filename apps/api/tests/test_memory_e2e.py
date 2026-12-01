@@ -81,8 +81,8 @@ def test_calculator_tool_is_traced(tmp_path):
     ana = login(client, ANA)
     _, stream, _ = ask(client, ana, "Convert 5 km to mi")
     src = sources(stream)
-    assert src["steps"][0] == "memory:checked" and "tools:calculator" in src["steps"]
-    assert src["answered_by"] == "tools"
+    assert src["steps"][0] == "memory:checked" and "tools:mcp" in src["steps"]
+    assert src["answered_by"] == "mcp"  # utility tools run on the MCP server (traced as mcp)
 
 
 def test_file_upload_creates_memory_with_provenance_and_delete_removes_it(tmp_path, monkeypatch):

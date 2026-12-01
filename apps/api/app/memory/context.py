@@ -55,6 +55,7 @@ def assemble(
     prompt: str,
     embedder,
     budget: int | None = None,
+    summarizer=None,
 ) -> MemoryContext:
     rows = db.execute(
         select(Message.role, Message.content, Message.created_at)
@@ -85,7 +86,7 @@ def assemble(
             if covered is None or (ts is not None and ts > covered)
         ]
         if fresh:
-            summary = summarize_turns(fresh, previous)
+            summary = (summarizer or summarize_turns)(fresh, previous)
             if stored is None:
                 stored = ConversationSummary(conversation_id=conversation_id)
                 db.add(stored)
