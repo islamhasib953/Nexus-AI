@@ -1,11 +1,9 @@
 name: Build and deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      image_tag:
-        required: true
-        description: Immutable image tag, normally a git SHA
 
 permissions:
   contents: read
@@ -28,30 +26,61 @@ jobs:
       - name: Build and push API image
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          TAG: ${{ inputs.image_tag }}
+          TAG: ${{ github.sha }}
+          REPOSITORY: ${{ vars.ECR_API_REPOSITORY }}
         run: |
-          docker build -f apps/api/Dockerfile.production -t "$REGISTRY/nexus-ai-api:$TAG" apps/api
-          docker push "$REGISTRY/nexus-ai-api:$TAG"
+          docker build -f apps/api/Dockerfile.production -t "$REGISTRY/$REPOSITORY:$TAG" apps/api
+          docker push "$REGISTRY/$REPOSITORY:$TAG"
       - name: Build and push web image
         env:
           REGISTRY: ${{ steps.login-ecr.outputs.registry }}
-          TAG: ${{ inputs.image_tag }}
+          TAG: ${{ github.sha }}
+          REPOSITORY: ${{ vars.ECR_WEB_REPOSITORY }}
         run: |
-          docker build -f apps/web/Dockerfile.production --build-arg VITE_API_BASE_URL="${{ vars.VITE_API_BASE_URL }}" -t "$REGISTRY/nexus-ai-web:$TAG" apps/web
-          docker push "$REGISTRY/nexus-ai-web:$TAG"
+          docker build -f apps/web/Dockerfile.production --build-arg VITE_API_BASE_URL="${{ vars.VITE_API_BASE_URL }}" -t "$REGISTRY/$REPOSITORY:$TAG" apps/web
+          docker push "$REGISTRY/$REPOSITORY:$TAG"
   deploy:
     needs: image
     runs-on: ubuntu-latest
-    environment: production
     steps:
       - uses: actions/checkout@v4
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ vars.AWS_REGION }}
+      - id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
       - name: Deploy through SSM
         env:
           INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
-          TAG: ${{ inputs.image_tag }}
+          TAG: ${{ github.sha }}
+          REPOSITORY_URL: https://github.com/${{ github.repository }}.git
+          ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          API_REPOSITORY: ${{ vars.ECR_API_REPOSITORY }}
+          WEB_REPOSITORY: ${{ vars.ECR_WEB_REPOSITORY }}
         run: |
-          aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --parameters commands="$(jq -Rs . infra/aws/deploy-commands.sh)" --comment "Nexus-AI $TAG"
+          test -n "$INSTANCE_ID"
+          test -n "$ECR_REGISTRY"
+          test -n "$API_REPOSITORY"
+          test -n "$WEB_REPOSITORY"
+          DEPLOY_SCRIPT="$(
+            {
+              printf 'export NEXUS_API_IMAGE=%q\n' "$ECR_REGISTRY/$API_REPOSITORY:$TAG"
+              printf 'export NEXUS_WEB_IMAGE=%q\n' "$ECR_REGISTRY/$WEB_REPOSITORY:$TAG"
+              printf 'export DEPLOY_SHA=%q\n' "$TAG"
+              printf 'export REPOSITORY_URL=%q\n' "$REPOSITORY_URL"
+              cat infra/aws/deploy-commands.sh
+            }
+          )"
+          PARAMETERS="$(jq -n --arg script "$DEPLOY_SCRIPT" '{commands:[$script]}')"
+          COMMAND_ID="$(aws ssm send-command --instance-ids "$INSTANCE_ID" --document-name AWS-RunShellScript --parameters "$PARAMETERS" --comment "Nexus-AI $TAG" --query 'Command.CommandId' --output text)"
+          for attempt in {1..30}; do
+            STATUS="$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" --query Status --output text)"
+            case "$STATUS" in
+              Success) exit 0 ;;
+              Failed|Cancelled|TimedOut|Undeliverable|Terminated) aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          echo "SSM deployment did not finish within the allowed window"
+          exit 1

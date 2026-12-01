@@ -371,6 +371,10 @@ ROUTE_ALLOWLIST: dict[tuple[str, str], str] = {
     "(allow_shared is false); shared documents have no delete route",
     ("POST", "/api/v1/tools/execute"): "legacy MCP demo tools for the internal_member role, "
     "which is not assignable; it keeps its own approval engine",
+    (
+        "POST",
+        "/api/v1/a2a",
+    ): "sends an agent message over JSON-RPC; authenticated; tools are gated in the dispatcher",
     ("POST", "/api/v1/approvals"): "creates a pending approval for a human to decide",
     ("POST", "/api/v1/approvals/{approval_id}/approve"): "approval decision",
     ("POST", "/api/v1/approvals/{approval_id}/decline"): "approval decision",

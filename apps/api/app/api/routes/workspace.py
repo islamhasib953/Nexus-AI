@@ -34,7 +34,7 @@ checkpoint_store = PostgresCheckpointStore()
 
 
 class DevSessionRequest(BaseModel):
-    profile: Literal["internal", "customer", "other"]
+    profile: Literal["admin", "internal", "customer", "other"]
 
 
 class CreateConversationRequest(BaseModel):
@@ -42,8 +42,9 @@ class CreateConversationRequest(BaseModel):
     workspace: Literal["internal", "customer"] | None = None
 
 
-class RenameConversationRequest(BaseModel):
-    title: str = Field(min_length=1, max_length=200)
+class UpdateConversationRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    is_pinned: bool | None = None
 
 
 class CreateRunRequest(BaseModel):
@@ -88,6 +89,7 @@ def conversation_payload(conversation: Conversation) -> dict[str, object]:
         "id": conversation.id,
         "title": conversation.title,
         "workspace": conversation.workspace,
+        "is_pinned": bool(getattr(conversation, "is_pinned", False)),
         "created_at": conversation.created_at.isoformat(),
         "updated_at": conversation.updated_at.isoformat(),
     }
@@ -163,6 +165,8 @@ def list_agents(
                 "exclusions": list(capability.exclusions),
                 "implementation_status": capability.implementation_status,
                 "required_integrations": list(capability.required_integrations),
+                "system_instruction": capability.system_instruction,
+                "failure_policy": capability.failure_policy,
             }
             for capability in orchestrator.registry.all()
         ]
@@ -199,7 +203,7 @@ def list_conversations(
     items = db.scalars(
         select(Conversation)
         .where(Conversation.owner_id == principal.user_id)
-        .order_by(Conversation.updated_at.desc())
+        .order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc())
     ).all()
     return {"items": [conversation_payload(item) for item in items]}
 
@@ -266,12 +270,15 @@ def get_conversation(
 @router.patch("/conversations/{conversation_id}")
 def rename_conversation(
     conversation_id: str,
-    body: RenameConversationRequest,
+    body: UpdateConversationRequest,
     principal: Principal = Depends(require_principal),
     db: Session = Depends(get_db),
 ) -> dict[str, object]:
     conversation = require_owned_conversation(conversation_id, principal, db)
-    conversation.title = scan(body.title.strip()).text or conversation.title
+    if body.title is not None:
+        conversation.title = scan(body.title.strip()).text or conversation.title
+    if body.is_pinned is not None:
+        conversation.is_pinned = int(body.is_pinned)
     record_audit(
         db,
         principal,

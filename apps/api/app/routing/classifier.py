@@ -25,6 +25,12 @@ class RequestClassifier:
         r"step by step|explain step|برمج|كود|خوارزمية|بالتفصيل)\b",
         re.I,
     )
+    FOLLOW_UP = re.compile(
+        r"\b(who|why|how|explain more|continue|details"
+        r"|ماهو|ما هو|من انا|من أنا|اسمي|اسمى|مين|قلت|ذكرت"
+        r"|سابقا|سابقاً|ايضا|أيضا|قبل|again|earlier|previous|context)\b",
+        re.I,
+    )
 
     def classify(self, prompt: str) -> RouteDecision:
         normalized = prompt.strip()
@@ -33,6 +39,7 @@ class RequestClassifier:
         retrieval = bool(self.RETRIEVAL.search(normalized))
         is_arabic = bool(self.ARABIC.search(normalized))
         is_reasoning = bool(self.REASONING.search(normalized))
+        is_follow_up = bool(self.FOLLOW_UP.search(normalized))
 
         capabilities: list[str] = ["chat"]
         if is_arabic:
@@ -89,6 +96,18 @@ class RequestClassifier:
                 "Knowledge-source signal requires authorized retrieval.",
                 required_capabilities=caps,
             )
+        if is_follow_up:
+            return RouteDecision(
+                "direct_model",
+                False,
+                "follow_up_context",
+                True,
+                False,
+                False,
+                0.85,
+                "Follow-up or conversational query routed with conversation history.",
+                required_capabilities=caps,
+            )
         return RouteDecision(
             "direct_model",
             True,
@@ -97,6 +116,6 @@ class RequestClassifier:
             False,
             False,
             0.70 if normalized else 0.20,
-            "No specialized signal matched; direct model path is the bounded fallback.",
+            "No specialized signal matched; direct model path.",
             required_capabilities=caps,
         )

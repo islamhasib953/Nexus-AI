@@ -11,6 +11,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from app.agents.orchestrator import Orchestrator
 from app.agents.pipeline import ChatPipeline
 from app.api.routes.a2a import router as a2a_router
+from app.api.routes.a2a import rpc_router as a2a_rpc_router
 from app.api.routes.accounts import router as accounts_router
 from app.api.routes.admin_policy import router as admin_policy_router
 from app.api.routes.admin_settings import router as admin_settings_router
@@ -156,6 +157,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.middleware("http")(attach_request_state)
     application.include_router(health_router)
     application.include_router(a2a_router)
+    application.include_router(a2a_rpc_router)
     application.include_router(contract_router)
     application.include_router(workspace_router)
     application.include_router(trace_router)

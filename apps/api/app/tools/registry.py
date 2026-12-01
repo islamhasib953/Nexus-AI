@@ -21,6 +21,10 @@ class ToolDefinition:
     adapter: ToolAdapter
     max_retries: int = 1
     rate_limit_per_minute: int = 30
+    risk: str = "low"
+    side_effect: str = "read_only"
+    requires_approval: bool = False
+    requires_credentials: bool = False
 
 
 class ToolRegistry:
