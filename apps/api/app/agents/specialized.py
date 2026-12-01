@@ -1,11 +1,13 @@
 import math
 import re
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.agents.base import BaseAgent
 from app.agents.contracts import AgentProgress, AgentRequest, AgentResponse
 from app.agents.registry import AgentCapability
+from app.persistence.models import TeamMember
 from app.routing.smart_router import SmartRequestRouter
 
 
@@ -28,6 +30,13 @@ class KnowledgeResearchAgent(BaseAgent):
                 user_id=request.user_id,
                 workspace=request.workspace,
                 query=request.prompt,
+                conversation_id=request.conversation_id,
+                is_external_user=request.workspace == "customer",
+                team_ids=set(
+                    db.scalars(
+                        select(TeamMember.team_id).where(TeamMember.user_id == request.user_id)
+                    ).all()
+                ),
             )
             citations = retrieval.evidence
             if retrieval.supported:
@@ -48,16 +57,22 @@ class KnowledgeResearchAgent(BaseAgent):
                 for index, citation in enumerate(citations, 1)
             )
             content = f"{result.content}\n\nSources:\n{source_lines}"
-        else:
+        elif self.agent_id != "general":
             content = (
                 f"{result.content}\n\nNo authorized source supports a company-specific answer."
             )
+        else:
+            content = result.content
         return AgentResponse(
             agent_id=self.agent_id,
             content=content,
             summary="Knowledge research response prepared with authorized citations."
             if citations
-            else "Knowledge research found insufficient authorized evidence.",
+            else (
+                "General response prepared."
+                if self.agent_id == "general"
+                else "Knowledge research found insufficient authorized evidence."
+            ),
             iterations=1,
             input_tokens=result.input_tokens,
             output_tokens=result.output_tokens,

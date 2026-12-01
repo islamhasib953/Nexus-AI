@@ -24,6 +24,7 @@ from app.agents.specialized import (
 )
 from app.core.config import Settings
 from app.routing.smart_router import SmartRequestRouter
+from app.security.guardrails import SecurityGuardrails
 
 
 class Orchestrator:
@@ -51,10 +52,11 @@ class Orchestrator:
     ) -> None:
         self.settings = settings
         self.registry = AgentRegistry()
+        self.guardrails = SecurityGuardrails()
         self.agents = {
             "knowledge-research": KnowledgeResearchAgent(smart_router, documents),
             "analytics": AnalyticsAgent(),
-            "general": GeneralAgent(smart_router),
+            "general": GeneralAgent(smart_router, documents),
             "data-engineering": DataEngineeringAgent(smart_router, documents),
             "crm": CRMAgent(smart_router, documents),
             "customer-support": CustomerSupportAgent(smart_router, documents),
@@ -75,9 +77,34 @@ class Orchestrator:
 
     def execute(self, db: Session, request: AgentRequest) -> AgentResponse:
         started = perf_counter()
-        agent_id = self.choose_agent(request.prompt)
+        guard_result = self.guardrails.check_input(request.prompt)
+        if not guard_result.allowed:
+            raise AgentExecutionError(
+                AgentFailure(
+                    agent_id="security",
+                    code="security_policy_violation",
+                    message=guard_result.reason
+                    or "Prompt injection or security policy violation detected.",
+                    retryable=False,
+                )
+            )
+
+        sanitized_request = (
+            AgentRequest(
+                prompt=guard_result.sanitized_text,
+                organization_id=request.organization_id,
+                user_id=request.user_id,
+                workspace=request.workspace,
+                conversation_id=request.conversation_id,
+                run_id=request.run_id,
+            )
+            if guard_result.flagged
+            else request
+        )
+
+        agent_id = self.choose_agent(sanitized_request.prompt)
         try:
-            capability = self.registry.authorize(agent_id, request.workspace)
+            capability = self.registry.authorize(agent_id, sanitized_request.workspace)
             if capability.max_iterations > self.settings.agent_max_iterations:
                 raise AgentExecutionError(
                     AgentFailure(
@@ -87,7 +114,7 @@ class Orchestrator:
                     )
                 )
             agent = self.agents[agent_id]
-            response = agent.execute(db, request, capability)
+            response = agent.execute(db, sanitized_request, capability)
             if response.iterations > self.settings.agent_max_iterations:
                 raise AgentExecutionError(
                     AgentFailure(
@@ -96,6 +123,9 @@ class Orchestrator:
                         message="Agent exceeded the iteration budget.",
                     )
                 )
+            # Output guardrail (redact any sensitive credentials/PII)
+            clean_content = self.guardrails.sanitize_output(response.content)
+            response.content = clean_content
             response.progress.insert(
                 0,
                 AgentProgress(

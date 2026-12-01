@@ -9,6 +9,8 @@ from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.agents.orchestrator import Orchestrator
+from app.api.routes.a2a import router as a2a_router
+from app.api.routes.admin import router as admin_router
 from app.api.routes.approvals import router as approvals_router
 from app.api.routes.contract import router as contract_router
 from app.api.routes.health import router as health_router
@@ -19,6 +21,7 @@ from app.api.routes.workspace import router as workspace_router
 from app.api.schemas import ErrorDetail, ErrorEnvelope
 from app.core.auth import OIDCAuthenticator
 from app.core.config import Settings, get_settings
+from app.core.logfire import configure_logfire, instrument_app
 from app.core.logging import configure_logging
 from app.core.middleware import (
     CorrelationIdMiddleware,
@@ -27,7 +30,15 @@ from app.core.middleware import (
 )
 from app.llm.router import ModelRouter
 from app.persistence.database import Database
-from app.rag.embeddings import HashEmbeddingModel, OpenAICompatibleEmbeddingModel
+from app.rag.embeddings import (
+    EmbeddingModel,
+    FastEmbedModel,
+    GeminiEmbeddingModel,
+    HashEmbeddingModel,
+    HuggingFaceEmbeddingModel,
+    OllamaEmbeddingModel,
+    OpenAICompatibleEmbeddingModel,
+)
 from app.rag.service import DocumentService
 from app.rag.vector_store import QdrantVectorStore
 from app.routing.smart_router import SmartRequestRouter
@@ -73,6 +84,7 @@ async def lifespan(application: FastAPI) -> AsyncIterator[None]:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
+    configure_logfire(settings)
     application = FastAPI(title="Nexus-AI API", version=settings.app_version, lifespan=lifespan)
     application.state.settings = settings
     if settings.identity_provider == "oidc":
@@ -83,10 +95,32 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             tuple(settings.identity_algorithms.split(",")),
         )
     application.state.database = Database(settings.database_url)
+    instrument_app(application)
     application.state.model_router = ModelRouter(settings)
     application.state.smart_router = SmartRequestRouter(settings, application.state.model_router)
     if settings.embedding_provider == "hash":
-        embedder = HashEmbeddingModel(settings.embedding_dimensions)
+        embedder: EmbeddingModel = HashEmbeddingModel(settings.embedding_dimensions)
+    elif settings.embedding_provider == "fastembed":
+        embedder = FastEmbedModel(settings.embedding_model_id, settings.embedding_dimensions)
+    elif settings.embedding_provider == "ollama":
+        embedder = OllamaEmbeddingModel(
+            settings.ollama_base_url,
+            settings.embedding_model_id,
+            settings.embedding_dimensions,
+        )
+    elif settings.embedding_provider == "huggingface":
+        embedder = HuggingFaceEmbeddingModel(
+            settings.embedding_base_url,
+            settings.embedding_model_id,
+            settings.embedding_dimensions,
+            settings.huggingface_api_key,
+        )
+    elif settings.embedding_provider == "gemini":
+        embedder = GeminiEmbeddingModel(
+            settings.gemini_api_key,
+            settings.embedding_model_id,
+            settings.embedding_dimensions,
+        )
     else:
         embedder = OpenAICompatibleEmbeddingModel(
             settings.embedding_base_url,
@@ -95,7 +129,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             settings.embedding_api_key,
         )
     application.state.documents = DocumentService(
-        QdrantVectorStore(settings.qdrant_url, settings.qdrant_collection), embedder
+        QdrantVectorStore(
+            settings.qdrant_url,
+            settings.qdrant_collection,
+            settings.qdrant_api_key,
+        ),
+        embedder,
     )
     application.state.orchestrator = Orchestrator(
         settings, application.state.smart_router, application.state.documents
@@ -116,7 +155,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     application.include_router(knowledge_router)
     application.include_router(tools_router)
     application.include_router(approvals_router)
+    application.include_router(admin_router)
     application.include_router(operations_router)
+    application.include_router(a2a_router)
 
     @application.exception_handler(StarletteHTTPException)
     async def http_exception_handler(request: Request, exc: StarletteHTTPException) -> JSONResponse:
@@ -128,7 +169,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request, exc: RequestValidationError
     ) -> JSONResponse:
         return _error_response(
-            request, 422, "validation_failed", "Request validation failed.", exc.errors()
+            request, 422, "validation_failed", "Request validation failed.", list(exc.errors())
         )
 
     @application.exception_handler(Exception)

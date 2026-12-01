@@ -35,6 +35,8 @@ class AgentResponse(BaseModel):
     output_tokens: int = Field(ge=0)
     progress: list[AgentProgress] = Field(default_factory=list)
     limitations: list[str] = Field(default_factory=list)
+    data_sources: list[str] = Field(default_factory=list)
+    tool_calls: list[str] = Field(default_factory=list)
 
 
 class AgentFailure(BaseModel):

@@ -75,7 +75,12 @@ class SmartRequestRouter:
     ):
         decision = self.classifier.classify(prompt)
         selected = self.context.select(
-            db, conversation_id, prompt, decision.use_conversation_context
+            db,
+            conversation_id,
+            prompt,
+            decision.use_conversation_context,
+            user_id=owner_id,
+            organization_id=organization_id,
         )
         model_id = self.select_model(decision, workspace)
         key = self.cache.make_key(

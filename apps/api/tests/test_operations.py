@@ -100,3 +100,17 @@ def test_operations_can_be_disabled_by_environment(tmp_path: Path) -> None:
             client.get("/api/v1/operations/overview", headers=auth(client, "internal")).status_code
             == 404
         )
+
+
+def test_admin_analytics_endpoint(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        admin_token = client.post("/api/v1/auth/dev/session", json={"profile": "admin"}).json()[
+            "access_token"
+        ]
+        admin_headers = {"Authorization": f"Bearer {admin_token}"}
+        res = client.get("/api/v1/admin/analytics", headers=admin_headers)
+        assert res.status_code == 200
+        data = res.json()
+        assert "total_users" in data
+        assert "token_usage" in data
+        assert "users_by_role" in data

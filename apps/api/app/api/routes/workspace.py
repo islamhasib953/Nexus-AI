@@ -6,18 +6,20 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.agents.contracts import AgentExecutionError, AgentRequest
 from app.agents.orchestrator import Orchestrator
 from app.core.auth import DEV_PROFILES, Principal, issue_token, require_principal
 from app.core.config import Settings
+from app.core.passwords import hash_password, verify_password
 from app.llm.models import BudgetExceededError, ProviderUnavailableError
 from app.llm.router import ModelRouter
 from app.persistence.checkpoints import PostgresCheckpointStore
 from app.persistence.database import Database
-from app.persistence.models import AgentExecutionMetric, Conversation, Message, Run, RunEvent
+from app.persistence.memory import MemoryService
+from app.persistence.models import AgentExecutionMetric, Conversation, Message, Run, RunEvent, User
 from app.persistence.runs import transition_run
 from app.security.audit import record_audit
 
@@ -26,12 +28,28 @@ checkpoint_store = PostgresCheckpointStore()
 
 
 class DevSessionRequest(BaseModel):
-    profile: Literal["internal", "customer", "other"]
+    profile: Literal["admin", "internal", "customer", "other"]
+
+
+class RegisterRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=320)
+    display_name: str = Field(min_length=1, max_length=160)
+    password: str = Field(min_length=12, max_length=200)
+
+
+class LoginRequest(BaseModel):
+    email: str
+    password: str
 
 
 class CreateConversationRequest(BaseModel):
     title: str = Field(default="New conversation", min_length=1, max_length=200)
     workspace: Literal["internal", "customer"] | None = None
+
+
+class UpdateConversationRequest(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    is_pinned: bool | None = None
 
 
 class CreateRunRequest(BaseModel):
@@ -76,6 +94,7 @@ def conversation_payload(conversation: Conversation) -> dict[str, object]:
         "id": conversation.id,
         "title": conversation.title,
         "workspace": conversation.workspace,
+        "is_pinned": bool(getattr(conversation, "is_pinned", False)),
         "created_at": conversation.created_at.isoformat(),
         "updated_at": conversation.updated_at.isoformat(),
     }
@@ -123,6 +142,38 @@ def create_development_session(body: DevSessionRequest, request: Request) -> dic
     return {"access_token": token, "token_type": "bearer", "principal": principal.__dict__}
 
 
+@router.post("/auth/register", status_code=201)
+def register(
+    body: RegisterRequest, request: Request, db: Session = Depends(get_db)
+) -> dict[str, object]:
+    email = body.email.strip().lower()
+    if db.scalar(select(User).where(User.email == email)) is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists.")
+    user = User(
+        organization_id="dev-org",
+        email=email,
+        display_name=body.display_name.strip(),
+        password_hash=hash_password(body.password),
+    )
+    db.add(user)
+    db.commit()
+    return {"id": user.id, "email": user.email, "role": user.role, "status": user.status}
+
+
+@router.post("/auth/login")
+def login(body: LoginRequest, request: Request, db: Session = Depends(get_db)) -> dict[str, object]:
+    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    if (
+        user is None
+        or user.status != "active"
+        or not verify_password(body.password, user.password_hash)
+    ):
+        raise HTTPException(status_code=401, detail="Invalid email or password.")
+    principal = Principal(user.id, user.organization_id, user.role, user.workspace)
+    token = issue_token(principal, request.app.state.settings)
+    return {"access_token": token, "token_type": "bearer", "principal": principal.__dict__}
+
+
 @router.get("/me")
 def current_user(principal: Principal = Depends(require_principal)) -> dict[str, object]:
     return {
@@ -151,6 +202,8 @@ def list_agents(
                 "exclusions": list(capability.exclusions),
                 "implementation_status": capability.implementation_status,
                 "required_integrations": list(capability.required_integrations),
+                "system_instruction": capability.system_instruction,
+                "failure_policy": capability.failure_policy,
             }
             for capability in orchestrator.registry.all()
         ]
@@ -187,7 +240,7 @@ def list_conversations(
     items = db.scalars(
         select(Conversation)
         .where(Conversation.owner_id == principal.user_id)
-        .order_by(Conversation.updated_at.desc())
+        .order_by(Conversation.is_pinned.desc(), Conversation.updated_at.desc())
     ).all()
     return {"items": [conversation_payload(item) for item in items]}
 
@@ -221,6 +274,40 @@ def create_conversation(
     db.commit()
     db.refresh(conversation)
     return conversation_payload(conversation)
+
+
+@router.patch("/conversations/{conversation_id}")
+def update_conversation(
+    conversation_id: str,
+    body: UpdateConversationRequest,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+) -> dict[str, object]:
+    conversation = require_owned_conversation(conversation_id, principal, db)
+    if body.title is not None:
+        conversation.title = body.title
+    if body.is_pinned is not None:
+        conversation.is_pinned = body.is_pinned
+    db.commit()
+    db.refresh(conversation)
+    return conversation_payload(conversation)
+
+
+@router.delete("/conversations/{conversation_id}", status_code=204)
+def delete_conversation(
+    conversation_id: str,
+    principal: Principal = Depends(require_principal),
+    db: Session = Depends(get_db),
+) -> None:
+    conversation = require_owned_conversation(conversation_id, principal, db)
+    # Delete child run events and runs
+    runs = db.scalars(select(Run).where(Run.conversation_id == conversation.id)).all()
+    for run in runs:
+        db.execute(delete(RunEvent).where(RunEvent.run_id == run.id))
+        db.delete(run)
+    db.execute(delete(Message).where(Message.conversation_id == conversation.id))
+    db.delete(conversation)
+    db.commit()
 
 
 @router.get("/conversations/{conversation_id}")
@@ -266,6 +353,14 @@ def create_run(
     db.flush()
     db.add(
         Message(conversation_id=conversation.id, run_id=run.id, role="user", content=body.content)
+    )
+    # Extract persistent long-term memories from user prompt
+    MemoryService.extract_and_save(
+        db,
+        organization_id=principal.organization_id,
+        user_id=principal.user_id,
+        conversation_id=conversation.id,
+        text=body.content,
     )
     add_event(db, run, "run_started", {"status": "queued"})
     record_audit(

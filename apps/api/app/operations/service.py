@@ -10,6 +10,7 @@ from app.core.config import Settings
 from app.llm.router import ModelRouter
 from app.persistence.models import (
     AgentExecutionMetric,
+    Approval,
     DocumentChunk,
     ModelUsage,
     RoutingDecisionLog,
@@ -69,6 +70,12 @@ class OperationsService:
                 AgentExecutionMetric.created_at >= since,
             )
         ).all()
+        approvals = db.scalars(
+            select(Approval).where(
+                Approval.organization_id == organization_id,
+                Approval.created_at >= since,
+            )
+        ).all()
 
         costs_by_provider: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         costs_by_model: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
@@ -77,7 +84,11 @@ class OperationsService:
         costs_by_agent: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         costs_by_task: dict[str, Decimal] = defaultdict(lambda: Decimal("0"))
         total_cost = Decimal("0")
+        input_tokens = 0
+        output_tokens = 0
         for usage in usages:
+            input_tokens += usage.input_tokens
+            output_tokens += usage.output_tokens
             amount = _cost(usage.estimated_cost_usd)
             total_cost += amount
             costs_by_provider[usage.provider] += amount
@@ -115,6 +126,14 @@ class OperationsService:
             "routing_latency_avg_ms": round(mean([route.latency_ms for route in routes]), 2)
             if routes
             else 0.0,
+            "model_calls_total": len(usages),
+            "model_input_tokens": input_tokens,
+            "model_output_tokens": output_tokens,
+            "approval_waiting": sum(item.status == "pending" for item in approvals),
+            "approval_decisions": sum(
+                item.status in {"approved", "rejected", "cancelled", "expired"}
+                for item in approvals
+            ),
             "documents_indexed_chunks": db.scalar(
                 select(func.count(DocumentChunk.id)).where(
                     DocumentChunk.organization_id == organization_id
@@ -134,7 +153,7 @@ class OperationsService:
                 "by_agent": self._currency_map(costs_by_agent),
                 "by_task": self._currency_map(costs_by_task),
             },
-            "agents": self._agent_breakdown(agents),
+            "agents": self._agent_breakdown(list(agents)),
             "providers": self.model_router.health.snapshot(providers),
         }
 
@@ -154,7 +173,10 @@ class OperationsService:
             alerts.append(
                 self._alert("tool_failure_rate", "critical", "Tool failure rate breaches the SLO.")
             )
-        for provider in overview["providers"]:
+        providers = overview.get("providers", [])
+        if not isinstance(providers, list):
+            providers = []
+        for provider in providers:
             assert isinstance(provider, dict)
             if not provider["available"]:
                 alerts.append(

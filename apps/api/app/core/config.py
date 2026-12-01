@@ -16,7 +16,7 @@ class Settings(BaseSettings):
     log_level: str = "INFO"
     api_host: str = "0.0.0.0"
     api_port: int = Field(default=8000, ge=1, le=65535)
-    web_origin: AnyHttpUrl = "http://localhost:5173"
+    web_origin: AnyHttpUrl | str = "http://localhost:5173"
     model_provider: str = "mock"
     model_name: str = "mock-chat"
     llm_primary_model_id: str = "mock-chat"
@@ -36,8 +36,10 @@ class Settings(BaseSettings):
     groq_base_url: str = "https://api.groq.com/openai/v1"
     huggingface_api_key: str = ""
     huggingface_base_url: str = "https://router.huggingface.co/v1"
+    gemini_api_key: str = ""
     ollama_base_url: str = "http://localhost:11434"
     qdrant_url: str = ""
+    qdrant_api_key: str = ""
     qdrant_collection: str = "nexus_chunks"
     mcp_remote_url: str = ""
     tool_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
@@ -50,6 +52,11 @@ class Settings(BaseSettings):
     embedding_api_key: str = ""
     embedding_dimensions: int = Field(default=128, ge=8, le=4096)
     observability_enabled: bool = True
+    logfire_enabled: bool = True
+    logfire_send_to_logfire: bool = False
+    logfire_token: str = ""
+    logfire_service_name: str = "nexus-ai-api"
+    logfire_sample_rate: float = Field(default=1.0, ge=0, le=1)
     metrics_window_hours: int = Field(default=24, ge=1, le=720)
     ops_queue_warning_threshold: int = Field(default=10, ge=1, le=10000)
     ops_error_rate_critical_threshold: float = Field(default=0.05, ge=0, le=1)
@@ -88,6 +95,8 @@ class Settings(BaseSettings):
         if self.app_env.lower() == "production":
             if self.dev_auth_enabled:
                 raise ValueError("Development authentication must be disabled in production.")
+            if self.logfire_enabled and self.logfire_send_to_logfire and not self.logfire_token:
+                raise ValueError("LOGFIRE_TOKEN is required when Logfire export is enabled.")
             if self.identity_provider == "development":
                 raise ValueError("A production identity provider must be configured.")
             if (
@@ -98,7 +107,10 @@ class Settings(BaseSettings):
                 raise ValueError("Production identity issuer, audience, and JWKS URL are required.")
             if self.embedding_provider == "hash":
                 raise ValueError("Hash embeddings are not allowed in production.")
-        if self.embedding_provider != "hash" and not self.embedding_base_url:
+        if (
+            self.embedding_provider not in {"hash", "fastembed", "ollama", "gemini"}
+            and not self.embedding_base_url
+        ):
             raise ValueError("A base URL is required for the configured embedding provider.")
         return self
 

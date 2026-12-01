@@ -71,3 +71,32 @@ def test_customer_cannot_create_internal_workspace(tmp_path: Path) -> None:
             headers=customer,
         )
         assert response.status_code == 403
+
+
+def test_conversation_pin_rename_delete(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        owner = headers(token(client, "internal"))
+        conv1 = client.post("/api/v1/conversations", json={"title": "Chat 1"}, headers=owner).json()
+        conv2 = client.post("/api/v1/conversations", json={"title": "Chat 2"}, headers=owner).json()
+
+        # Pin conv1
+        patch_res = client.patch(
+            f"/api/v1/conversations/{conv1['id']}",
+            json={"is_pinned": True, "title": "Renamed Chat 1"},
+            headers=owner,
+        )
+        assert patch_res.status_code == 200
+        assert patch_res.json()["is_pinned"] is True
+        assert patch_res.json()["title"] == "Renamed Chat 1"
+
+        # List conversations - conv1 should be first because it is pinned
+        list_res = client.get("/api/v1/conversations", headers=owner)
+        assert list_res.status_code == 200
+        items = list_res.json()["items"]
+        assert items[0]["id"] == conv1["id"]
+        assert items[0]["is_pinned"] is True
+
+        # Delete conv2
+        del_res = client.delete(f"/api/v1/conversations/{conv2['id']}", headers=owner)
+        assert del_res.status_code == 204
+        assert client.get(f"/api/v1/conversations/{conv2['id']}", headers=owner).status_code == 404

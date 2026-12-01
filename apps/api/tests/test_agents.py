@@ -32,6 +32,8 @@ def test_registry_exposes_capabilities_and_workspace_permissions(tmp_path: Path)
         crm = next(item for item in response.json()["items"] if item["id"] == "crm")
         assert crm["implementation_status"] == "bounded"
         assert crm["required_integrations"] == ["crm"]
+        assert crm["failure_policy"] == "fail_closed"
+        assert crm["system_instruction"]
         registry = AgentRegistry()
         registry.authorize("analytics", "internal")
         try:
@@ -154,10 +156,27 @@ def test_analytics_rejects_multiple_or_unbounded_expressions() -> None:
     )
     with pytest.raises(ValueError, match="one bounded"):
         agent.execute(None, request, None)
-
     request.prompt = "calculate 1000000000001 + 1"
     with pytest.raises(ValueError, match="bounded calculation limit"):
         agent.execute(None, request, None)
+
+
+def test_agent_registry_rejects_duplicate_or_underspecified_capabilities() -> None:
+    from app.agents.registry import AgentCapability
+
+    capability = AgentCapability(
+        "x",
+        "x",
+        frozenset({"internal"}),
+        frozenset(),
+        frozenset(),
+        1,
+        system_instruction="bounded",
+    )
+    with pytest.raises(ValueError, match="unique"):
+        AgentRegistry((capability, capability))
+    with pytest.raises(ValueError, match="system instruction"):
+        AgentRegistry((capability.__class__("y", "y", frozenset(), frozenset(), frozenset(), 1),))
 
 
 def test_completed_run_replays_without_duplicate_execution_and_supports_sse_resume(

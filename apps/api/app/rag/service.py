@@ -30,10 +30,30 @@ class DocumentService:
         workspace: str,
         title: str,
         content: str,
+        scope: str = "organization",
+        conversation_id: str | None = None,
+        external_access: bool = False,
+        folder_path: str = "company",
+        allowed_user_ids: list[str] | None = None,
+        allowed_team_ids: list[str] | None = None,
         source_uri: str | None = None,
         source_type: str = "upload",
         metadata_value: dict[str, object] | None = None,
     ) -> Document:
+        if not title.strip():
+            raise ValueError("Document title is required.")
+        if not content.strip():
+            raise ValueError("Document content cannot be empty.")
+        if len(content.encode("utf-8")) > 2_000_000:
+            raise ValueError("Document exceeds the 2 MB size limit.")
+        if source_type not in {"upload", "text", "markdown"}:
+            raise ValueError("Unsupported document source type.")
+        if scope not in {"organization", "user", "conversation"}:
+            raise ValueError("Unsupported document scope.")
+        if scope == "conversation" and not conversation_id:
+            raise ValueError("Conversation-scoped documents require a conversation_id.")
+        if scope != "organization" and external_access:
+            raise ValueError("Only organization documents can allow external access.")
         clean_content, flagged = sanitize_for_retrieval(content)
         content_hash = hashlib.sha256(clean_content.encode("utf-8")).hexdigest()
         current = db.scalar(
@@ -46,29 +66,46 @@ class DocumentService:
             .order_by(Document.version.desc())
         )
         version = (current.version + 1) if current else 1
+        if current is not None and current.content_hash == content_hash:
+            return current
         if current is not None:
             current.status = "superseded"
         document = Document(
             organization_id=organization_id,
             owner_id=owner_id,
+            scope=scope,
+            conversation_id=conversation_id,
+            external_access=external_access,
+            folder_path=folder_path,
+            allowed_user_ids_json=json.dumps(allowed_user_ids or []),
+            allowed_team_ids_json=json.dumps(allowed_team_ids or []),
             workspace=workspace,
             title=title,
             source_uri=source_uri,
             source_type=source_type,
             version=version,
             content_hash=content_hash,
-            status="ready",
+            status="processing",
             metadata_json=metadata({**(metadata_value or {}), "prompt_injection_flagged": flagged}),
         )
         db.add(document)
         db.flush()
         chunks = chunk_text(clean_content)
+        embed_many = getattr(self.embedder, "embed_many", None)
+        embeddings = (
+            embed_many(chunks)
+            if callable(embed_many)
+            else [self.embedder.embed(text) for text in chunks]
+        )
         points: list[VectorPoint] = []
-        for index, text in enumerate(chunks):
-            embedding = self.embedder.embed(text)
+        for index, (text, embedding) in enumerate(zip(chunks, embeddings, strict=True)):
             chunk = DocumentChunk(
                 document_id=document.id,
                 organization_id=organization_id,
+                owner_id=owner_id,
+                scope=scope,
+                conversation_id=conversation_id,
+                external_access=external_access,
                 workspace=workspace,
                 chunk_index=index,
                 content=text,
@@ -84,6 +121,10 @@ class DocumentService:
                     {
                         "document_id": document.id,
                         "organization_id": organization_id,
+                        "owner_id": owner_id,
+                        "scope": scope,
+                        "conversation_id": conversation_id,
+                        "external_access": external_access,
                         "workspace": workspace,
                         "version": version,
                     },
@@ -92,7 +133,48 @@ class DocumentService:
         try:
             self.qdrant.upsert(points, self.embedder.dimensions)
         except Exception:
-            document.status = "ready_local_index"
+            document.status = "indexed_local_fallback"
+        else:
+            document.status = "indexed"
+        return document
+
+    def reindex(self, db: Session, *, document_id: str, organization_id: str) -> Document | None:
+        document = db.scalar(
+            select(Document).where(
+                Document.id == document_id,
+                Document.organization_id == organization_id,
+                Document.deleted_at.is_(None),
+            )
+        )
+        if document is None:
+            return None
+        chunks = db.scalars(
+            select(DocumentChunk).where(DocumentChunk.document_id == document.id)
+        ).all()
+        points = [
+            VectorPoint(
+                chunk.id,
+                json.loads(chunk.embedding_json),
+                {
+                    "document_id": document.id,
+                    "organization_id": document.organization_id,
+                    "owner_id": document.owner_id,
+                    "scope": document.scope,
+                    "conversation_id": document.conversation_id,
+                    "external_access": document.external_access,
+                    "workspace": document.workspace,
+                    "version": document.version,
+                },
+            )
+            for chunk in chunks
+        ]
+        document.status = "processing"
+        try:
+            self.qdrant.upsert(points, self.embedder.dimensions)
+        except Exception:
+            document.status = "indexed_local_fallback"
+        else:
+            document.status = "indexed"
         return document
 
     def delete(self, db: Session, *, document_id: str, organization_id: str) -> bool:
@@ -124,6 +206,9 @@ class DocumentService:
         query: str,
         limit: int = 5,
         min_score: float = 0.12,
+        conversation_id: str | None = None,
+        is_external_user: bool = False,
+        team_ids: set[str] | None = None,
     ) -> RetrievalResult:
         query_vector = self.embedder.embed(query)
         rows = db.scalars(
@@ -131,11 +216,11 @@ class DocumentService:
             .join(Document, Document.id == DocumentChunk.document_id)
             .where(
                 DocumentChunk.organization_id == organization_id,
-                DocumentChunk.workspace == workspace,
                 Document.organization_id == organization_id,
-                Document.workspace == workspace,
                 Document.deleted_at.is_(None),
-                Document.status.in_(["ready", "ready_local_index"]),
+                Document.status.in_(
+                    ("indexed", "indexed_local_fallback", "ready", "ready_local_index")
+                ),
             )
             .order_by(DocumentChunk.created_at.desc())
         ).all()
@@ -145,7 +230,14 @@ class DocumentService:
             if (
                 document is None
                 or document.organization_id != organization_id
-                or document.workspace != workspace
+                or not self._is_document_visible(
+                    document,
+                    user_id=user_id,
+                    workspace=workspace,
+                    conversation_id=conversation_id,
+                    is_external_user=is_external_user,
+                    team_ids=team_ids or set(),
+                )
             ):
                 continue
             score = self.embedder.similarity(query_vector, json.loads(chunk.embedding_json))
@@ -169,3 +261,37 @@ class DocumentService:
             supported=bool(evidence),
             reason=None if evidence else "insufficient_authorized_evidence",
         )
+
+    @staticmethod
+    def _is_document_visible(
+        document: Document,
+        *,
+        user_id: str,
+        workspace: str,
+        conversation_id: str | None,
+        is_external_user: bool,
+        team_ids: set[str],
+    ) -> bool:
+        allowed_user_ids = set(json.loads(document.allowed_user_ids_json or "[]"))
+        allowed_team_ids = set(json.loads(document.allowed_team_ids_json or "[]"))
+        has_restrictions = bool(allowed_user_ids or allowed_team_ids)
+        user_permitted = user_id in allowed_user_ids or bool(
+            allowed_team_ids.intersection(team_ids)
+        )
+
+        if document.scope == "organization":
+            if user_permitted:
+                return True
+            if is_external_user:
+                return bool(document.external_access)
+            if has_restrictions:
+                return False
+            return True
+
+        if has_restrictions and not user_permitted:
+            return False
+        if document.scope == "user":
+            return document.owner_id == user_id
+        if document.scope == "conversation":
+            return document.conversation_id == conversation_id and document.owner_id == user_id
+        return document.workspace == workspace

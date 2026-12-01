@@ -11,8 +11,10 @@ import httpx
 import jwt
 from fastapi import Depends, HTTPException, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
 
 from app.core.config import Settings
+from app.persistence.models import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
@@ -103,7 +105,7 @@ class OIDCAuthenticator:
                 for value in (claims.get("sub"), organization_id, role, workspace)
             ):
                 raise AuthenticationError("Token is missing required tenant claims.")
-            return Principal(claims["sub"], organization_id, role, workspace)
+            return Principal(str(claims["sub"]), str(organization_id), str(role), str(workspace))
         except AuthenticationError:
             raise
         except (jwt.InvalidTokenError, KeyError, TypeError, ValueError) as error:
@@ -111,6 +113,7 @@ class OIDCAuthenticator:
 
 
 DEV_PROFILES: dict[str, Principal] = {
+    "admin": Principal("dev-admin", "dev-org", "admin", "internal"),
     "internal": Principal("dev-internal", "dev-org", "internal_member", "internal"),
     "customer": Principal("dev-customer", "dev-org", "external_customer", "customer"),
     "other": Principal("dev-other", "dev-org", "internal_member", "internal"),
@@ -172,7 +175,7 @@ def require_principal(
         if credentials is None or credentials.scheme.lower() != "bearer":
             raise HTTPException(status_code=401, detail="Authentication is required.")
         try:
-            return authenticator.verify(credentials.credentials)
+            return _refresh_local_membership(request, authenticator.verify(credentials.credentials))
         except AuthenticationError as error:
             raise HTTPException(status_code=401, detail=str(error)) from error
     if settings.app_env.lower() != "development" or not settings.dev_auth_enabled:
@@ -182,4 +185,26 @@ def require_principal(
         )
     if credentials is None or credentials.scheme.lower() != "bearer":
         raise HTTPException(status_code=401, detail="Authentication is required.")
-    return verify_token(credentials.credentials, settings)
+    return _refresh_local_membership(request, verify_token(credentials.credentials, settings))
+
+
+def _refresh_local_membership(request: Request, principal: Principal) -> Principal:
+    """Apply current database role/status so admin changes do not wait for JWT expiry."""
+    database = getattr(request.app.state, "database", None)
+    if database is None:
+        return principal
+    session = next(database.sessions())
+    try:
+        user = session.scalar(
+            select(User).where(
+                User.id == principal.user_id,
+                User.organization_id == principal.organization_id,
+            )
+        )
+    finally:
+        session.close()
+    if user is None:
+        return principal
+    if user.status != "active":
+        raise HTTPException(status_code=403, detail="User account is disabled.")
+    return Principal(user.id, user.organization_id, user.role, user.workspace)

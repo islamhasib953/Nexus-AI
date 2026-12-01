@@ -134,7 +134,12 @@ def test_remote_mcp_json_rpc_transport_validates_envelope_and_result() -> None:
 
     transport = httpx.MockTransport(handler)
     with httpx.Client(transport=transport) as client:
-        result = RemoteMCPClient("https://mcp.test", client=client).call(
+        result = RemoteMCPClient(
+            "https://mcp.test",
+            allowed_hosts=frozenset({"mcp.test"}),
+            auth_token="test-token",
+            client=client,
+        ).call(
             ToolCall(
                 tool_id="support.create_ticket",
                 arguments={"title": "Login", "description": "Blocked"},
@@ -150,13 +155,37 @@ def test_remote_mcp_transport_fails_closed_when_unconfigured_or_malformed() -> N
     call = ToolCall(tool_id="support.create_ticket", idempotency_key="remote-456")
     with pytest.raises(RemoteMCPError, match="not configured"):
         RemoteMCPClient().call(call)
+    with pytest.raises(RemoteMCPError, match="HTTPS"):
+        RemoteMCPClient("http://mcp.test", auth_token="token").call(call)
+    with pytest.raises(RemoteMCPError, match="authentication"):
+        RemoteMCPClient("https://mcp.test").call(call)
 
     def malformed(_: httpx.Request) -> httpx.Response:
         return httpx.Response(200, json={"jsonrpc": "2.0", "id": "other"})
 
     with httpx.Client(transport=httpx.MockTransport(malformed)) as client:
         with pytest.raises(RemoteMCPError, match="invalid JSON-RPC envelope"):
-            RemoteMCPClient("https://mcp.test", client=client).call(call)
+            RemoteMCPClient("https://mcp.test", auth_token="token", client=client).call(call)
+
+
+def test_tool_schema_rejects_unknown_and_wrong_type_arguments(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        headers = auth(client, "internal")
+        unknown = client.post(
+            "/api/v1/tools/execute",
+            headers=headers,
+            json={
+                **call("schema-unknown"),
+                "arguments": {"title": "x", "description": "y", "extra": True},
+            },
+        )
+        assert unknown.status_code == 422
+        wrong_type = client.post(
+            "/api/v1/tools/execute",
+            headers=headers,
+            json={**call("schema-type"), "arguments": {"title": 4, "description": "y"}},
+        )
+        assert wrong_type.status_code == 422
 
 
 def test_tool_results_are_redacted_and_idempotency_is_tenant_scoped(tmp_path: Path) -> None:

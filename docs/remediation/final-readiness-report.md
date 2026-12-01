@@ -24,6 +24,8 @@ The repository was re-audited and remediated phase by phase. The local foundatio
 - Application-scoped settings for authentication dependencies; development authentication is unavailable outside development.
 - Maintained-library OIDC/JWKS verification with signature, issuer, audience, expiry, `iat`, key rotation, and tenant-claim checks.
 - CI now pins Python 3.12 through `.python-version`, and the API image has a non-root user and runtime healthcheck.
+- Tool registry contracts now expose risk/side-effect metadata, reject unknown or incorrectly typed arguments, and remote MCP fails closed without HTTPS, allowlisting, and authentication.
+- Agent capabilities now require server-owned instructions and fail-closed policies; domain limitations and data/tool provenance are explicit in the registry and response contract.
 
 ## Release decision
 

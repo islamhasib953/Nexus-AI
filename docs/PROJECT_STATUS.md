@@ -7,12 +7,12 @@
 | Repository baseline | Git repository on `main`; only the original README and LICENSE existed before Phase 0 artifacts |
 | Implemented product capabilities | Local foundation through Phase 14; production integrations remain unverified |
 | Configured providers, databases, or integrations | None |
-| Production deployment | Not started; must not be claimed |
+| Production deployment | AWS EC2 foundation created; application deployment blocked on GitHub configuration and production runtime secrets |
 | Current release target | R1 Foundation (defined in `docs/releases/phase-0-release-plan.md`) |
 | Model/provider policy | Free-tier or local/open-weight models first; paid fallback only with explicit owner approval |
 | Next phase | Remediation Phase 4 — external integrations and release verification |
 
-The remediation tracker is maintained in [docs/remediation/tracker.md](remediation/tracker.md), with Phase 0 evidence in [phase-0-baseline.md](remediation/phase-0-baseline.md), Phase 1 evidence in [phase-1-ci-validation.md](remediation/phase-1-ci-validation.md), Phase 2 evidence in [phase-2-models-routing-agents.md](remediation/phase-2-models-routing-agents.md), Phase 3 evidence in [phase-3-execution-rag-security.md](remediation/phase-3-execution-rag-security.md), and the final gate in [final-readiness-report.md](remediation/final-readiness-report.md).
+The remediation tracker is maintained in [docs/remediation/tracker.md](remediation/tracker.md), with Phase 0 evidence in [phase-0-baseline.md](remediation/phase-0-baseline.md), Phase 1 evidence in [phase-1-ci-validation.md](remediation/phase-1-ci-validation.md), Phase 2 evidence in [phase-2-models-routing-agents.md](remediation/phase-2-models-routing-agents.md), Phase 3 evidence in [phase-3-execution-rag-security.md](remediation/phase-3-execution-rag-security.md), the RAG audit in [phase-5-rag-knowledge.md](remediation/phase-5-rag-knowledge.md), tool/MCP audit in [phase-6-tool-registry-mcp.md](remediation/phase-6-tool-registry-mcp.md), specialized-agent audit in [phase-7-specialized-agents.md](remediation/phase-7-specialized-agents.md), and the final gate in [final-readiness-report.md](remediation/final-readiness-report.md).
 
 ## Phase ledger
 
@@ -54,6 +54,10 @@ The remediation tracker is maintained in [docs/remediation/tracker.md](remediati
 - Phase 12 local validation passed: full automated suite, agent evaluation cases, bounded tool timeout behavior, local load benchmark, and release checklist. Production release remains explicitly blocked by missing infrastructure/security gates.
 - Phase 13 local validation passed: production Docker/compose artifacts, CI/CD workflow structure, IAM template, migration safeguards, smoke test, rollback script, and AWS runbook. Live AWS deployment remains explicitly blocked until the target account and services exist.
 - Phase 14 local validation passed: all 55 backend tests, operations endpoint authorization/tenant isolation, agent/model/task usage aggregation, provider-circuit alerting, migration round trip, frontend typecheck/lint/test/build, and repository validation. External telemetry, paging, production database/vector measurements, and AWS backup restore remain blocked until that environment exists.
+- Phase 7 remediation validation passed: 71 backend tests, Ruff format/lint, bounded agent contracts, server-owned system instructions, fail-closed capability policies, provenance fields, deterministic routing, and regression coverage across the RAG/tool/API layers. Specialized agents remain bounded framework workflows until approved domain integrations are connected.
+- Phase 8 remediation validation passed: structured request-completion logs with correlation and duration fields, tenant-scoped operational metrics, token/cost/approval counters, server-side budget enforcement, audit coverage, redaction boundaries, and observability regression tests. Distributed exporters, paging, and provider-billed reconciliation remain deployment-specific.
+- Phase 9 release verification: local mandatory gates pass with 71 backend tests, frontend typecheck/lint/tests/build, migration upgrade and drift check, mypy, backend/frontend dependency audits, and repository validators. Production remains blocked only by unavailable external services and deployment-environment verification. See [phase-9-release-verification.md](remediation/phase-9-release-verification.md).
+- Phase 10 final verification: local gates pass. An AWS foundation was created in `eu-central-1`: EC2 `i-02104a3dc8750624c` (`t3.micro`, public IP `3.121.236.120`, IMDSv2 required), ECR repositories `nexus-ai-api` and `nexus-ai-web`, EC2 SSM/CloudWatch role, ECR read-only instance permission, GitHub OIDC provider, and a repository/branch-scoped GitHub deploy role. Application deployment remains blocked until GitHub Actions variables/secrets and production identity/database/embedding settings are configured. See [phase-10-production-final-verification.md](remediation/phase-10-production-final-verification.md).
 
 ## Next actions
 

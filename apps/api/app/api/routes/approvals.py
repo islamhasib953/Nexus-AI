@@ -34,6 +34,8 @@ def own_approval(db: Session, approval_id: str, principal: Principal) -> Approva
 
 def expires_at_utc(approval: Approval) -> datetime:
     value = approval.expires_at
+    if value is None:
+        raise HTTPException(status_code=500, detail="Approval expiry is missing.")
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
@@ -52,7 +54,7 @@ def list_approvals(
                 "id": row.id,
                 "action_type": row.action_type,
                 "status": row.status,
-                "expires_at": row.expires_at.isoformat(),
+                "expires_at": expires_at_utc(row).isoformat(),
             }
             for row in rows
         ]
@@ -95,7 +97,7 @@ def request_approval(
     return {
         "id": approval.id,
         "status": approval.status,
-        "expires_at": approval.expires_at.isoformat(),
+        "expires_at": expires_at_utc(approval).isoformat(),
     }
 
 

@@ -23,6 +23,36 @@ def auth(client: TestClient, profile: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def test_local_registration_defaults_to_external_and_admin_can_promote_user(tmp_path: Path) -> None:
+    with make_client(tmp_path) as client:
+        registered = client.post(
+            "/api/v1/auth/register",
+            json={
+                "email": "new-user@example.test",
+                "display_name": "New User",
+                "password": "correct horse battery staple",
+            },
+        )
+        assert registered.status_code == 201
+        assert registered.json()["role"] == "external_customer"
+        logged_in = client.post(
+            "/api/v1/auth/login",
+            json={"email": "new-user@example.test", "password": "correct horse battery staple"},
+        )
+        assert logged_in.status_code == 200
+        admin_headers = auth(client, "admin")
+        users = client.get("/api/v1/admin/users", headers=admin_headers)
+        assert users.status_code == 200
+        user_id = users.json()["items"][0]["id"]
+        promoted = client.patch(
+            f"/api/v1/admin/users/{user_id}",
+            headers=admin_headers,
+            json={"role": "internal_member"},
+        )
+        assert promoted.status_code == 200
+        assert promoted.json()["workspace"] == "internal"
+
+
 def test_high_risk_policy_requires_approval_and_prevents_material_change() -> None:
     policy = PolicyEngine()
     decision = policy.evaluate(
