@@ -54,6 +54,7 @@ STAFF_ACCOUNTS = [
     ("finance@nexusretail.test", "Farida Finance", "finance"),
     ("support@nexusretail.test", "Salma Support", "support"),
     ("logistics@nexusretail.test", "Laila Logistics", "logistics"),
+    ("admin2@nexusretail.test", "Amal Admin", "admin"),
 ]
 CUSTOMER_ACCOUNTS = [
     ("ana.customer@example.test", "Ana Mostafa"),

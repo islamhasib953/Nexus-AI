@@ -315,6 +315,10 @@ def test_policy_validation(env):
 
 
 def second_admin(env) -> str:
+    seeded = env.db.scalar(select(User).where(User.email == "admin2@nexusretail.test"))
+    if seeded is not None:  # the demo seed now ships a second admin
+        env.emails["admin2"] = seeded.email
+        return seeded.id
     user = env.db.scalar(select(User).where(User.email == "support@nexusretail.test"))
     other = User(email="admin2@nexusretail.test", password_hash=user.password_hash,
                  full_name="Second Admin", role="admin", organization_id=user.organization_id)  # fmt: skip

@@ -50,6 +50,7 @@ All demo accounts share one **demo-only** password: `Nexus#Demo2026`. Change `SE
 | Role | Email |
 | --- | --- |
 | Admin | admin@nexusretail.test |
+| Second admin (two-admin approvals) | admin2@nexusretail.test |
 | Sales | sales@nexusretail.test |
 | Finance | finance@nexusretail.test |
 | Support | support@nexusretail.test |

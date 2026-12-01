@@ -41,10 +41,20 @@ class A2ATaskModel(Base):
     )
 
 
+MAX_A2A_PROMPT = 10000
+
+
 class A2AServer:
     def __init__(self, orchestrator: Orchestrator, base_url: str = "") -> None:
         self.orchestrator = orchestrator
         self.base_url = base_url.rstrip("/")
+
+    def _known_agent(self, agent_id: str) -> bool:
+        try:
+            self.orchestrator.registry.get(agent_id)
+        except KeyError:
+            return False
+        return True
 
     def get_agent_card(self, agent_id: str = "orchestrator") -> AgentCard:
         endpoint = f"{self.base_url}/api/v1/a2a" if self.base_url else "/api/v1/a2a"
@@ -99,6 +109,8 @@ class A2AServer:
         if not prompt:
             raise ValueError("A2A message must contain text content in parts.")
 
+        if len(prompt) > MAX_A2A_PROMPT:
+            raise ValueError(f"Message too long: the limit is {MAX_A2A_PROMPT} characters.")
         task_id = params.get("id") or str(uuid.uuid4())
         if not isinstance(task_id, str) or not 0 < len(task_id) <= 36:
             raise ValueError("Task id must be a string of 1 to 36 characters.")
@@ -106,6 +118,10 @@ class A2AServer:
             raise ValueError("Task id is already in use.")
         context_id = params.get("context_id") or str(uuid.uuid4())
         agent_id = params.get("agent_id") or "orchestrator"
+        if not isinstance(agent_id, str) or (
+            agent_id != "orchestrator" and not self._known_agent(agent_id)
+        ):
+            raise ValueError("Unknown agent_id. Use GET /api/v1/a2a/agents to list agents.")
 
         task_model = A2ATaskModel(
             id=task_id,

@@ -12,6 +12,7 @@ from app.core.auth import Principal, require_principal
 from app.features import service as svc
 from app.memory.tools import run_tool
 from app.retail.tools import CUSTOMER_ROLES, ToolDenied, ToolError
+from app.retail.tools_support import get_issue
 
 router = APIRouter(prefix="/api/v1", tags=["features"])
 
@@ -267,6 +268,12 @@ class StatusBody(BaseModel):
 def ticket_status(
     issue_id: str, body: StatusBody, p: Principal = Depends(support), db: Session = Depends(get_db)
 ):
+    try:  # an unknown ticket is a plain 404, never an approval request
+        get_issue(db, p, issue_id)
+    except ToolDenied as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except ToolError as exc:
+        raise HTTPException(status_code=404, detail="Issue not found.") from exc
     return call(db, p, "update_issue_status", {"issue_id": issue_id, **body.model_dump()})
 
 
